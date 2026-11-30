@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { chromium, firefox, webkit } from '@playwright/test';
 import type { Browser } from '@playwright/test';
