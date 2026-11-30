@@ -73,6 +73,16 @@ async with ActureClient.from_http('http://localhost:9000/mcp') as client:
 
 For an in-memory channel (tests), a WebSocket bridge, or any other transport, pass an async context manager yielding `(read, write)` streams to `ActureClient.connect(transport=...)`. The bundled helpers (`acture.stdio_transport`, `acture.http_transport`) are the reference shapes.
 
+**The registry is in a browser page, the loop is here.** A page cannot listen for connections, so it opens the conversation and this side answers over it. `acture.CallbackTransport(send=...)` is a transport with no socket of its own: each MCP message the client writes goes out through your `send` callback (push it down the page's stream), and each message the page posts back goes in through `await transport.feed(message)`. The browser end is `createPageTransport` in `acture-mcp-server`.
+
+```python
+transport = CallbackTransport(send=push_to_page)
+async with ActureClient.connect(transport) as client:   # elsewhere: await transport.feed(msg_from_page)
+    await client['board.show'](count=3)
+```
+
+If the page disappears mid-call the request gets no answer; call `await transport.close()` when its stream ends so pending calls fail at once.
+
 ## What's intentionally *not* in v1
 
 Per [`acture_research_6`](https://github.com/i2mint/acture/blob/main/docs/research/acture_research_6%20--%20Cross-Language%20Story%20for%20acture%20(TypeScript%20and%20Python).md) §"v1 scope":
