@@ -41,12 +41,13 @@ optional post-v1 work.
 from __future__ import annotations
 
 from .client import ActureClient, Command
-from .transport import http_transport, stdio_transport
+from .transport import CallbackTransport, http_transport, stdio_transport
 from .types import ActureError
 
 __all__ = [
     'ActureClient',
     'ActureError',
+    'CallbackTransport',
     'Command',
     'http_transport',
     'stdio_transport',
