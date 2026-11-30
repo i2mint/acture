@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { z } from 'zod';
 import { createRegistry, defineCommand, ok } from 'acture';
-import { bindHotkeys, collectBindings } from './bind.js';
+import { bindHotkeys, collectBindings, isCharacterKeyBinding } from './bind.js';
 
 function pressKey(target: Window | HTMLElement, key: string, modifiers: {
   meta?: boolean;
@@ -264,6 +264,37 @@ describe('acture-hotkeys', () => {
       pressKey(window, 'g');
       await new Promise((r) => setTimeout(r, 0));
       expect(execute).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('WCAG 2.1.4 character-key switch', () => {
+    it('classifies character-key bindings', () => {
+      for (const kb of ['g', 'g i', '?', 'Shift+KeyG', 'Digit1', 'Slash']) {
+        expect(isCharacterKeyBinding(kb), kb).toBe(true);
+      }
+      for (const kb of ['$mod+k', 'Control+g', 'Alt+x', 'Escape', 'F1', 'g $mod+i', 'ArrowDown']) {
+        expect(isCharacterKeyBinding(kb), kb).toBe(false);
+      }
+    });
+
+    it('leaves character keys alone when the switch is off, live', async () => {
+      const registry = createRegistry();
+      const single = vi.fn(() => ok(1));
+      const modified = vi.fn(() => ok(2));
+      registry.register(defineCommand({ id: 'a', title: 'A', keybinding: 'g', execute: single }));
+      registry.register(defineCommand({ id: 'b', title: 'B', keybinding: 'Control+h', execute: modified }));
+      let on = false;
+      const stop = bindHotkeys(registry, { target: window, characterKeyShortcuts: () => on });
+      pressKey(window, 'g');
+      pressKey(window, 'h', { ctrl: true });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(single).not.toHaveBeenCalled();
+      expect(modified).toHaveBeenCalledTimes(1);
+      on = true; // the user flips the setting; no rebind needed
+      pressKey(window, 'g');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(single).toHaveBeenCalledTimes(1);
+      stop();
     });
   });
 });

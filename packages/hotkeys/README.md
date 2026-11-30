@@ -87,7 +87,7 @@ Build the remap UI from the exported primitives:
 - **`formatKeybinding(token)`** → a ⌘/Ctrl label; **`layoutLabel(code)`** → a layout-correct label for physical (`event.code`) bindings via `navigator.keyboard.getLayoutMap()` (with fallback).
 - **`resolveKeys(cmd, keymap)`** / **`collectBindings(registry, tiers, keymap)`** → the resolution, if you build a custom binder.
 
-> **WCAG 2.1.4 (Level A):** if you ship single-key bindings (`"g i"`, `"d"`), also ship a "disable character-key shortcuts" toggle or default them off/focus-scoped — a legal requirement, not a nicety.
+> **WCAG 2.1.4 (Level A):** if you ship single-key bindings (`"g i"`, `"d"`), also ship a "disable character-key shortcuts" toggle or default them off/focus-scoped — a legal requirement, not a nicety. `bindHotkeys` has the switch built in: `characterKeyShortcuts: () => settings.charKeys` (a boolean, or a function read at every key press so a settings toggle needs no rebind). Shortcuts with Ctrl/Alt/Meta/`$mod`, and keys like `Escape`, keep working; `isCharacterKeyBinding(token)` tells you which bindings the switch covers.
 
 ## Input-aware default
 
