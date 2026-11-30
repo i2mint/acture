@@ -26,7 +26,12 @@
  *     useHotkeys(registry, { context });
  */
 
-export { bindHotkeys, parseKeybinding, collectBindings } from './bind.js';
+export {
+  bindHotkeys,
+  parseKeybinding,
+  collectBindings,
+  isCharacterKeyBinding,
+} from './bind.js';
 export type {
   BindHotkeysOptions,
   HotkeyBindingDescriptor,

@@ -55,6 +55,15 @@ export interface BindHotkeysOptions {
    *  Default: an empty keymap (every command uses its record `keybinding`), so
    *  existing callers are unaffected. See `./keymap.js`. */
   keymap?: UserKeymap;
+
+  /** WCAG 2.1.4 (Level A) switch: may single-character shortcuts (`"g i"`,
+   *  `"d"`, `"?"`: no Ctrl/Alt/Meta/`$mod` in any step) fire? Default `true`.
+   *  Pass `false`, or a function returning the user's current setting (read
+   *  at every key press, so a settings toggle takes effect without
+   *  rebinding), to turn them off; shortcuts with a modifier, and keys such
+   *  as `Escape` or `F1`, keep working. When off, the key is left alone
+   *  (no `preventDefault`), so the page sees it as usual. */
+  characterKeyShortcuts?: boolean | (() => boolean);
 }
 
 /** Internal: a binding-table entry. */
@@ -97,6 +106,10 @@ export function bindHotkeys(
   const shouldIgnoreEvent = options.shouldIgnoreEvent ?? DEFAULT_IGNORE;
   const tiers = options.tiers;
   const keymap = options.keymap ?? EMPTY_KEYMAP;
+  const characterKeysOn = (): boolean => {
+    const opt = options.characterKeyShortcuts;
+    return typeof opt === 'function' ? opt() : (opt ?? true);
+  };
 
   let teardown: (() => void) | null = null;
   let disposed = false;
@@ -113,6 +126,7 @@ export function bindHotkeys(
     for (const [keySequence, descriptors] of table) {
       bindings[keySequence] = (event) => {
         if (shouldIgnoreEvent(event)) return;
+        if (!characterKeysOn() && isCharacterKeyBinding(keySequence)) return;
         const ctx = contextProvider();
         // First-registered-wins under matching context (research-1; user-
         // confirmed escalation #1). Iterate insertion-ordered descriptors.
@@ -198,6 +212,30 @@ export function collectBindings(
     arr.sort((a, b) => Number(b.userTouched ?? false) - Number(a.userTouched ?? false));
   }
   return table;
+}
+
+const NON_CHARACTER_MODIFIERS = new Set(['control', 'ctrl', 'alt', 'meta', '$mod']);
+const CHARACTER_CODE = /^(Key[A-Z]|Digit\d|Numpad\d|Slash|Period|Comma|Semicolon|Quote|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Space)$/;
+
+/**
+ * True when a binding is a WCAG 2.1.4 "character key shortcut": every step of
+ * the sequence is a letter, digit, punctuation or symbol key with no
+ * Ctrl/Alt/Meta/`$mod` held (Shift alone still counts). `"g i"` and `"?"`
+ * are; `"$mod+k"`, `"Escape"` and `"F1"` are not. Accepts tinykeys syntax
+ * (`event.key` names such as `g`, or `event.code` names such as `KeyG`).
+ */
+export function isCharacterKeyBinding(keySequence: string): boolean {
+  const steps = keySequence.trim().split(/\s+/).filter(Boolean);
+  if (steps.length === 0) return false;
+  return steps.every((step) => {
+    const parts = step.split('+');
+    // A literal "+" key is written "Shift++" or "+": the key is the last part,
+    // or "+" when the step ends in a "+".
+    const key = step.endsWith('+') ? '+' : (parts[parts.length - 1] ?? '');
+    const mods = step.endsWith('+') ? parts.slice(0, -2) : parts.slice(0, -1);
+    if (mods.some((m) => NON_CHARACTER_MODIFIERS.has(m.toLowerCase()))) return false;
+    return [...key].length === 1 || CHARACTER_CODE.test(key);
+  });
 }
 
 /**
