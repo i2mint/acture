@@ -59,3 +59,6 @@ export type {
   PageTestStep,
   PageTestSequence,
 } from './playwright.js';
+
+export { quietLaunchOptions, quietMediaInitScript } from './quiet.js';
+export type { QuietBrowserName } from './quiet.js';

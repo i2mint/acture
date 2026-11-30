@@ -29,6 +29,7 @@ import {
 } from './playwright.js';
 import type { PageBridgeOptions, PageTestSequence } from './playwright.js';
 import type { CommandSequence, ReplayResult } from './sequence.js';
+import { quietLaunchOptions, quietMediaInitScript } from './quiet.js';
 
 /** Command bridge bound to the test's `page`. Provided by the
  *  `commands` fixture. */
@@ -54,11 +55,41 @@ export interface ActureFixtures {
   commands: CommandBridge;
 }
 
+/** Worker-scoped options (they shape the browser launch, which happens once
+ *  per worker). */
+export interface ActureWorkerFixtures {
+  /** Configurable option: start browsers muted. Default: `true`. Chromium
+   *  gets `--mute-audio`, Firefox a volume preference, and every engine
+   *  (WebKit has no launch-level mute) a page-level init script that mutes
+   *  media, Web Audio output and speech without the page being able to
+   *  tell. Set `use: { quiet: false }` to hear the run. */
+  quiet: boolean;
+}
+
 /** Playwright `test` extended with the acture `commands` fixture and the
  *  `registryKey` option. Drop-in replacement for `@playwright/test`'s
  *  `test`. */
-export const test = base.extend<ActureFixtures>({
+export const test = base.extend<ActureFixtures, ActureWorkerFixtures>({
   registryKey: [DEFAULT_REGISTRY_KEY, { option: true }],
+  quiet: [true, { option: true, scope: 'worker' }],
+  // Merge the launch-level mute into whatever the project already set.
+  launchOptions: async ({ launchOptions, browserName, quiet }, use) => {
+    if (!quiet) return use(launchOptions);
+    const mute = quietLaunchOptions(browserName);
+    await use({
+      ...launchOptions,
+      args: [...(launchOptions.args ?? []), ...(mute.args ?? [])],
+      firefoxUserPrefs: {
+        ...launchOptions.firefoxUserPrefs,
+        ...mute.firefoxUserPrefs,
+      },
+    });
+  },
+  // The page-level mute, installed on every context before any page script.
+  context: async ({ context, quiet }, use) => {
+    if (quiet) await context.addInitScript(quietMediaInitScript);
+    await use(context);
+  },
   commands: async ({ page, registryKey }, use) => {
     const bridge: PageBridgeOptions = { registryKey };
     await use({
