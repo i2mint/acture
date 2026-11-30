@@ -284,6 +284,21 @@ const tools = registry.list({ tiers: ['stable'] }).map((cmd) => ({
 
 ---
 
+### Mixed: the loop runs elsewhere, the registry lives in the page
+
+A page cannot listen for connections, so the direction is reversed: the page opens the conversation (a streamed response, or a socket it dials out), the loop's MCP messages come down it, and the page posts each answer back. `acture-mcp-server` ships the seam for this, `createPageTransport({ post })`, a standard MCP SDK transport with no socket of its own:
+
+```ts
+const transport = createPageTransport({ post: (msg) => stream.send(msg) });
+await createMcpServer(registry, { name: 'my-page', version: '1' }).connect(transport);
+stream.onmessage = (msg) => transport.receive(msg);
+```
+
+- **Where the gate sits:** at dispatch, in the page (Piece 1), so an approval never leaves the browser. The loop only ever sees the result.
+- **Registry changes:** the server sends `notifications/tools/list_changed` over the same stream when the registry changes after the conversation opened; the loop re-lists.
+- **The page goes away mid-call:** the loop's request gets no answer. Give each call a time limit on the loop side and treat expiry as an error the model can read ("the page did not answer"); the SDK client's request timeout does this.
+- **The loop side** is an ordinary MCP client over whatever carries the stream.
+
 ## The through-line
 
 acture needs no runtime, chat UI, or protocol of its own. It projects its command

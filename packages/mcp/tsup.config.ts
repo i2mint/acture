@@ -15,5 +15,6 @@ export default defineConfig({
     '@modelcontextprotocol/sdk/server/index.js',
     '@modelcontextprotocol/sdk/server/stdio.js',
     '@modelcontextprotocol/sdk/types.js',
+    '@modelcontextprotocol/sdk/shared/transport.js',
   ],
 });

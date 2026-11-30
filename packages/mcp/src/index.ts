@@ -16,6 +16,10 @@
  *     ListTools / CallTool handlers. Sends `notifications/tools/list_changed`
  *     when the registry's tier-filtered view changes.
  *
+ *   - `createPageTransport({ post })` is the transport for a registry that
+ *     lives in a browser page while the agent loop runs elsewhere: the page
+ *     feeds the loop's messages in with `receive` and posts answers out.
+ *
  *   - `connectStdio(server)` is a thin convenience over the SDK's
  *     stdio transport — for the common Node-side path.
  *
@@ -45,6 +49,9 @@ export type {
   McpToolAnnotations,
   CallToolResponse,
 } from './tools.js';
+
+export { createPageTransport } from './page-transport.js';
+export type { PageTransport, PageTransportOptions } from './page-transport.js';
 
 export {
   createMcpServer,
