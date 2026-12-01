@@ -1,0 +1,59 @@
+{
+  "name": "acture-live",
+  "version": "0.0.0",
+  "description": "acture live-input adapter: route detections from any live stream (spoken keywords, gestures, MIDI) to registry commands through a JSON mapping, a user override layer and a stabilising gate (threshold, hysteresis, dwell, cooldown).",
+  "license": "Apache-2.0",
+  "author": "Thor Whalen",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/acture.git",
+    "directory": "packages/live"
+  },
+  "homepage": "https://github.com/i2mint/acture#readme",
+  "bugs": "https://github.com/i2mint/acture/issues",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "peerDependencies": {
+    "acture": "^1.0.0"
+  },
+  "devDependencies": {
+    "acture": "workspace:*",
+    "tsup": "^8.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0",
+    "zod": "^4.0.0"
+  },
+  "keywords": [
+    "acture",
+    "voice-commands",
+    "gesture-control",
+    "live-input",
+    "keyword-spotting",
+    "command-dispatch"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

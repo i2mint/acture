@@ -1,0 +1,62 @@
+{
+  "name": "acture-live-keywords",
+  "version": "0.0.0",
+  "description": "acture-live source for spoken keywords: play / pause / next / previous (or any words) to commands. Swappable engine; default is the browser's Web Speech recogniser, on-device where available.",
+  "license": "Apache-2.0",
+  "author": "Thor Whalen",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/i2mint/acture.git",
+    "directory": "packages/live-keywords"
+  },
+  "homepage": "https://github.com/i2mint/acture#readme",
+  "bugs": "https://github.com/i2mint/acture/issues",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "peerDependencies": {
+    "acture-live": "^0.1.0"
+  },
+  "devDependencies": {
+    "acture": "workspace:*",
+    "acture-live": "workspace:*",
+    "jsdom": "^25.0.0",
+    "tsup": "^8.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0",
+    "zod": "^4.0.0"
+  },
+  "keywords": [
+    "acture",
+    "acture-live",
+    "voice-commands",
+    "keyword-spotting",
+    "web-speech-api",
+    "speech-recognition",
+    "command-dispatch"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

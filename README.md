@@ -22,6 +22,8 @@ pnpm add acture-ai-vercel        # AI tool definitions (on the Vercel AI SDK)
 pnpm add acture-migration        # strangler-fig adoption primitives
 pnpm add acture-telemetry        # observe every dispatch via a sink
 pnpm add acture-undo             # patch-based undo/redo over a PatchCapableAdapter
+pnpm add acture-live             # live input (voice, gestures, MIDI) to commands
+pnpm add acture-live-keywords    # spoken keywords (play / pause / next / previous) as a live source
 # …plus acture-forms-autoform and acture-forms-rjsf for parameterized commands.
 
 # Dev / CI tooling:
@@ -59,6 +61,8 @@ pip install acture  # MCP client facade — Mapping[str, Command] over any actur
 | [`acture-migration`](packages/migration) | strangler-fig primitives: `wrapMutation`, `actureMiddleware`, `createDomInterceptor`, `chooseImplementation`, `shadowCompare` |
 | [`acture-telemetry`](packages/telemetry) | observe every dispatch via a sink; optional pass-through `redact` / `sampler` |
 | [`acture-undo`](packages/undo) | patch-based undo/redo over a `PatchCapableAdapter`; transactions; `onEffect` host callback |
+| [`acture-live`](packages/live) | live input to commands: detections `{source, label, score, t, values}` from any stream → JSON bindings + user override map → stabilising gate (threshold, hysteresis, dwell, cooldown) → `dispatch` |
+| [`acture-live-keywords`](packages/live-keywords) | spoken keywords as an `acture-live` source; swappable engine (default: Web Speech API, on-device where available); `transportBindings` for play / pause / next / previous |
 | [`acture-build-tier`](packages/build-tier) | build-step `@stable`/`@experimental`/`@internal`/`@deprecated` JSDoc → runtime `tier` mirror; regex + AST modes |
 | [`acture-cli`](packages/cli) | `acture compare-schemas` (CI gating, deep nested diffs) + `acture snapshot` (registry → JSON) |
 | [`acture-devtools`](packages/devtools) | embeddable `<Inspector />`, `instrumentRegistry` dispatch log, `enableTierWarnings` |
