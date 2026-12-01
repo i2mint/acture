@@ -1,6 +1,6 @@
 {
   "name": "acture-live-keywords",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "acture-live source for spoken keywords: play / pause / next / previous (or any words) to commands. Swappable engine; default is the browser's Web Speech recogniser, on-device where available.",
   "license": "Apache-2.0",
   "author": "Thor Whalen",
