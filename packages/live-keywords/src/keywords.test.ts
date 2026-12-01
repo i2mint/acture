@@ -26,7 +26,7 @@ describe('matchKeywords', () => {
 });
 
 /** A scriptable fake of the browser's SpeechRecognition. */
-function fakeRecognition(opts: { available?: string } = {}) {
+function fakeRecognition(opts: { available?: string; deny?: boolean } = {}) {
   const instances: FakeRec[] = [];
   class FakeRec implements SpeechRecognitionLike {
     lang = '';
@@ -34,6 +34,7 @@ function fakeRecognition(opts: { available?: string } = {}) {
     interimResults = false;
     maxAlternatives = 1;
     processLocally?: boolean;
+    onstart: SpeechRecognitionLike['onstart'] = null;
     onresult: SpeechRecognitionLike['onresult'] = null;
     onerror: SpeechRecognitionLike['onerror'] = null;
     onend: SpeechRecognitionLike['onend'] = null;
@@ -45,6 +46,8 @@ function fakeRecognition(opts: { available?: string } = {}) {
     }
     start() {
       this.starts++;
+      if (!opts.deny) this.onstart?.();
+      else this.onerror?.({ error: 'not-allowed' });
     }
     stop() {}
     abort() {
@@ -69,7 +72,7 @@ function fakeRecognition(opts: { available?: string } = {}) {
 }
 
 describe('webSpeechEngine', () => {
-  it('reports each occurrence once, as soon as it is heard, not again when final', async () => {
+  it('reports each occurrence as soon as it is heard, and again only with a better final score', async () => {
     const { Ctor, instances } = fakeRecognition();
     const hits: Array<[string, number]> = [];
     const stop = await webSpeechEngine({ recognition: Ctor, now: () => 7 })({
@@ -84,6 +87,7 @@ describe('webSpeechEngine', () => {
     rec.say(1, 'pause please', true, 0);
     expect(hits).toEqual([
       ['next', 0.7],
+      ['next', 0.93], // the final result is more confident: same occurrence, reported again
       ['pause', 0.9],
     ]);
     stop();
@@ -121,6 +125,64 @@ describe('webSpeechEngine', () => {
     ).rejects.toThrow(/on-device/);
   });
 
+  it('interim revisions report only what is new', async () => {
+    const { Ctor, instances } = fakeRecognition();
+    const hits: string[] = [];
+    await webSpeechEngine({ recognition: Ctor })({ keywords: ['next', 'stop'], onDetection: (d) => hits.push(d.label) });
+    const rec = instances[0]!;
+    rec.say(0, 'next');
+    rec.say(0, 'stop next');
+    rec.say(0, 'stop');
+    rec.say(0, 'stop next');
+    expect(hits).toEqual(['next', 'stop']);
+  });
+
+  it('a final re-report keeps the first stamp, so the gate sees one presence', async () => {
+    const { Ctor, instances } = fakeRecognition();
+    const hits: Array<[number, number]> = [];
+    let clock = 100;
+    await webSpeechEngine({ recognition: Ctor, now: () => clock })({
+      keywords: ['pause'],
+      onDetection: (d) => hits.push([d.score, d.t]),
+    });
+    instances[0]!.say(0, 'pause');
+    clock = 1500;
+    instances[0]!.say(0, 'pause', true, 0.95);
+    expect(hits).toEqual([
+      [0.7, 100],
+      [0.95, 100],
+    ]);
+  });
+
+  it('backs off after errors and reports non-routine ones', async () => {
+    const { Ctor, instances } = fakeRecognition();
+    const delays: number[] = [];
+    const queued: Array<() => void> = [];
+    const onError = vi.fn();
+    await webSpeechEngine({
+      recognition: Ctor,
+      schedule: (fn, ms) => (delays.push(ms), queued.push(fn)),
+    })({ keywords: ['play'], onDetection: () => {}, onError });
+    const rec = instances[0]!;
+    for (let k = 0; k < 3; k++) {
+      rec.onerror?.({ error: 'network' });
+      rec.end();
+      queued.shift()!();
+    }
+    expect(delays).toEqual([250, 500, 1000]);
+    expect(onError).toHaveBeenCalledTimes(3);
+    rec.onerror?.({ error: 'no-speech' });
+    rec.end();
+    expect(onError).toHaveBeenCalledTimes(3); // routine: not reported
+  });
+
+  it('rejects when the microphone is denied before listening starts', async () => {
+    const { Ctor } = fakeRecognition({ deny: true });
+    await expect(
+      webSpeechEngine({ recognition: Ctor })({ keywords: ['play'], onDetection: () => {} }),
+    ).rejects.toThrow(/not-allowed/);
+  });
+
   it('fatal errors stop the restart loop and are reported', async () => {
     const { Ctor, instances } = fakeRecognition();
     const onError = vi.fn();
@@ -150,10 +212,12 @@ describe('keywordSource + transportBindings + bindLive', () => {
     let clock = 0;
     const status: string[] = [];
     const session = bindLive(registry, {
-      sources: keywordSource({
-        engine: webSpeechEngine({ recognition: Ctor, now: () => clock }),
-        onStatus: (s) => status.push(s),
-      }),
+      sources: {
+        voice: keywordSource({
+          engine: webSpeechEngine({ recognition: Ctor, now: () => clock }),
+          onStatus: (s) => status.push(s),
+        }),
+      },
       bindings: transportBindings({
         play: 'player.play',
         pause: 'player.pause',
@@ -182,9 +246,71 @@ describe('keywordSource + transportBindings + bindLive', () => {
     const registry = createRegistry();
     const engine = vi.fn(async () => () => {});
     await bindLive(registry, {
-      sources: keywordSource({ engine, pauseWhenHidden: false }),
+      sources: { voice: keywordSource({ engine, pauseWhenHidden: false }) },
       bindings: transportBindings({ next: 'player.next' }),
     }).ready;
     expect((engine.mock.calls[0] as unknown as [{ keywords: string[] }])[0].keywords).toEqual(['next', 'skip']);
+  });
+
+  it('a page hidden while the engine is starting never leaks an engine', async () => {
+    const listeners = new Set<() => void>();
+    const doc = {
+      visibilityState: 'visible',
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    };
+    (globalThis as { document?: unknown }).document = doc;
+    try {
+      let live = 0;
+      const resolvers: Array<() => void> = [];
+      const engine = () =>
+        new Promise<() => void>((resolve) => {
+          resolvers.push(() => {
+            live += 1;
+            resolve(() => (live -= 1));
+          });
+        });
+      const statuses: string[] = [];
+      const pending = keywordSource({ engine, onStatus: (s) => statuses.push(s) })(() => {}, {
+        name: 'voice',
+        labels: ['play'],
+      });
+      const flip = (state: string) => {
+        doc.visibilityState = state;
+        for (const l of [...listeners]) l();
+      };
+      flip('hidden'); // while the first start is in flight
+      flip('visible'); // shares the in-flight start rather than starting a second
+      resolvers.shift()!();
+      const stop = await pending;
+      expect(resolvers).toHaveLength(0);
+      expect(live).toBe(0); // resolved under an old generation: stopped itself
+      flip('hidden');
+      flip('visible');
+      resolvers.shift()!();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(live).toBe(1);
+      stop();
+      expect(live).toBe(0);
+      expect(listeners.size).toBe(0);
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
+  });
+
+  it('a failed start removes the visibility listener (no re-prompt later)', async () => {
+    const listeners = new Set<() => void>();
+    (globalThis as { document?: unknown }).document = {
+      visibilityState: 'visible',
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    };
+    try {
+      const engine = () => Promise.reject(new Error('denied'));
+      await expect(keywordSource({ engine })(() => {}, { name: 'voice', labels: ['play'] })).rejects.toThrow('denied');
+      expect(listeners.size).toBe(0);
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
   });
 });

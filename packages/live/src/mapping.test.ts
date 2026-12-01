@@ -4,6 +4,7 @@ import {
   detectConflicts,
   paramsFor,
   resolveBindings,
+  sanitizeUserMap,
   vocabulary,
 } from './mapping.js';
 import type { LiveBinding, LiveEvent } from './types.js';
@@ -132,7 +133,7 @@ describe('createLiveMapper: arbitration and params', () => {
       on: 'tempo',
       command: 'player.rate',
       params: { mode: 'follow', rate: 1 },
-      paramsFrom: { rate: 'speed', confidence: 'score', at: 't', missing: 'nope' },
+      paramsFrom: { rate: 'speed', confidence: '$score', at: '$t', missing: 'nope' },
     };
     expect(paramsFor(b, ev('tempo', 42, 0.8, 'motion', { speed: 1.25 }))).toEqual({
       mode: 'follow',
@@ -183,7 +184,7 @@ describe('user map', () => {
 
   it('per-label tuning raises a threshold for one word only', () => {
     const m = createLiveMapper(transport, {
-      userMap: { version: 1, tuning: { pause: { minScore: 0.9 } } },
+      userMap: { version: 1, tuning: [{ label: 'pause', minScore: 0.9 }] },
     });
     expect(fired(m, [ev('pause', 0, 0.8), ev('play', 10, 0.8)])).toEqual(['player.play@10']);
   });
@@ -204,6 +205,76 @@ describe('user map', () => {
     expect(detectConflicts(out)).toEqual([
       { label: 'next', source: undefined, commands: ['player.pause', 'player.next'] },
     ]);
+  });
+});
+
+describe('review regressions', () => {
+  it('tuning one synonym leaves the other alone', () => {
+    const m = createLiveMapper([{ on: ['pause', 'stop'], command: 'player.pause' }], {
+      userMap: { version: 1, tuning: [{ label: 'stop', minScore: 0.95 }] },
+    });
+    expect(fired(m, [ev('pause', 0, 0.9)])).toEqual(['player.pause@0']);
+    expect(fired(m, [ev('stop', 5000, 0.9)])).toEqual([]);
+  });
+
+  it('source-specific tuning does not touch another source', () => {
+    const m = createLiveMapper([{ on: 'stop', command: 'player.pause' }], {
+      userMap: { version: 1, tuning: [{ label: 'stop', source: 'voice', minScore: 0.95 }] },
+    });
+    expect(fired(m, [ev('stop', 0, 0.9, 'voice'), ev('stop', 5000, 0.9, 'hand')])).toEqual(['player.pause@5000']);
+  });
+
+  it('gate state is per source: one source does not release another', () => {
+    const m = createLiveMapper([{ on: 'next', command: 'player.next', holdMs: 200, minScore: 0.8 }]);
+    const seq = [0, 100, 200, 300].flatMap((t) => [ev('next', t, 0.9, 'hand'), ev('next', t + 1, 0.1, 'voice')]);
+    expect(fired(m, seq)).toEqual(['player.next@200']);
+  });
+
+  it('a user replace inherits source, params and gate settings', () => {
+    const out = resolveBindings(
+      [{ on: 'faster', source: 'voice', command: 'rate', params: { delta: 0.1 }, minScore: 0.7 }],
+      { version: 1, overrides: { rate: { kind: 'replace', triggers: [{ on: 'quicker' }] } } },
+    );
+    expect(out).toEqual([{ on: 'quicker', source: 'voice', command: 'rate', params: { delta: 0.1 }, minScore: 0.7 }]);
+  });
+
+  it('a stamp from another clock (earlier than the last fire) is not read as inside the cooldown', () => {
+    const m = createLiveMapper([{ on: 'next', command: 'player.next' }]);
+    expect(fired(m, [ev('next', 1.7e12, 1, 'midi'), ev('next', 50_000, 1, 'voice')])).toHaveLength(2);
+  });
+
+  it('an app-level releaseScore survives a binding or tuning that sets minScore', () => {
+    const m = createLiveMapper([{ on: 'palm', command: 'player.pause', minScore: 0.8, cooldownMs: 0 }], {
+      gate: { releaseScore: 0.3 },
+    });
+    expect(fired(m, [0.9, 0.6, 0.9, 0.6, 0.9].map((s, i) => ev('palm', i * 100, s, 'hand')))).toHaveLength(1);
+  });
+
+  it('sanitizeUserMap keeps good entries and reports bad ones, never throws', () => {
+    const { map, problems } = sanitizeUserMap({
+      version: 1,
+      overrides: {
+        a: { kind: 'replace' },
+        b: { kind: 'explode', triggers: [] },
+        c: { kind: 'add', triggers: [{ on: 'go' }] },
+        d: { kind: 'remove' },
+      },
+      tuning: [{ minScore: 1 }, { label: 'x', minScore: 0.9 }],
+    });
+    expect(Object.keys(map.overrides ?? {})).toEqual(['c', 'd']);
+    expect(map.tuning).toEqual([{ label: 'x', minScore: 0.9 }]);
+    expect(problems).toHaveLength(3);
+    expect(sanitizeUserMap({ version: 2 }).map).toEqual({ version: 1 });
+    expect(sanitizeUserMap('garbage').problems).toHaveLength(1);
+  });
+
+  it('vocabulary per source includes source-free bindings only', () => {
+    const b: LiveBinding[] = [
+      { on: 'next', source: 'voice', command: 'n' },
+      { on: 'thumbs_up', source: 'hand', command: 'p' },
+      { on: 'stop', command: 's' },
+    ];
+    expect(vocabulary(b, { source: 'voice' })).toEqual(['next', 'stop']);
   });
 });
 

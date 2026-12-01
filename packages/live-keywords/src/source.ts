@@ -10,8 +10,6 @@ import { webSpeechEngine, type KeywordEngine, type KeywordStatus } from './engin
 export interface KeywordSourceOptions {
   /** The keyword engine. Default: {@link webSpeechEngine}`()`. */
   readonly engine?: KeywordEngine;
-  /** Source name on emitted events (match it with a binding's `source`). Default: `'voice'`. */
-  readonly name?: string;
   /** Listen for these words instead of the bindings' labels. */
   readonly keywords?: readonly string[];
   /** Stop listening while the page is hidden and resume when it is shown
@@ -22,68 +20,90 @@ export interface KeywordSourceOptions {
 }
 
 /**
- * A live source that emits `{ source: 'voice', label: <keyword>, score, t }`
+ * A live source that emits `{ source: <its name>, label: <keyword>, score, t }`
  * for each keyword heard.
  *
  * ```ts
  * bindLive(registry, {
- *   sources: [keywordSource()],
+ *   sources: { voice: keywordSource() },
  *   bindings: transportBindings({ play: 'player.play', pause: 'player.pause' }),
  * });
  * ```
  */
 export function keywordSource(options: KeywordSourceOptions = {}): LiveSource {
   const engine = options.engine ?? webSpeechEngine();
-  const name = options.name ?? 'voice';
   const pauseWhenHidden = options.pauseWhenHidden ?? true;
   const onStatus = options.onStatus ?? (() => {});
 
   return async (emit, info) => {
     const keywords = options.keywords ?? info.labels;
+    const doc = pauseWhenHidden ? (globalThis as { document?: Document }).document : undefined;
     let stopEngine: (() => void) | null = null;
+    let starting: Promise<void> | null = null;
+    // Bumped by every pause and by dispose: a start that resolves under an
+    // older generation stops its own engine instead of installing it.
+    let generation = 0;
     let disposed = false;
 
-    const start = async (): Promise<void> => {
+    const start = (): Promise<void> => {
+      if (starting) return starting;
+      const gen = generation;
       onStatus('starting');
-      try {
-        const stop = await engine({
-          keywords,
-          onDetection: (d) => emit({ source: name, label: d.label, score: d.score, t: d.t }),
-          onError: (e) => onStatus('error', e),
-        });
-        if (disposed) {
-          stop();
-          return;
-        }
-        stopEngine = stop;
-        onStatus('listening');
-      } catch (e) {
-        onStatus('error', e);
-        throw e;
-      }
+      starting = engine({
+        keywords,
+        onDetection: (d) => emit({ source: info.name, label: d.label, score: d.score, t: d.t }),
+        onError: (e) => onStatus('error', e),
+      }).then(
+        (stop) => {
+          starting = null;
+          if (gen !== generation) {
+            stop();
+            return;
+          }
+          stopEngine = stop;
+          onStatus('listening');
+        },
+        (e: unknown) => {
+          starting = null;
+          onStatus('error', e);
+          throw e;
+        },
+      );
+      return starting;
     };
-    const pause = (): void => {
+    const halt = (): void => {
+      generation += 1;
       stopEngine?.();
       stopEngine = null;
-      onStatus('paused');
     };
-
-    const doc = (globalThis as { document?: Document }).document;
     const onVisibility = (): void => {
       if (!doc || disposed) return;
-      if (doc.visibilityState === 'hidden') pause();
-      else if (!stopEngine) void start().catch(() => {});
+      if (doc.visibilityState === 'hidden') {
+        halt();
+        onStatus('paused');
+      } else if (!stopEngine) {
+        void start().catch(() => {});
+      }
     };
-    if (pauseWhenHidden && doc) doc.addEventListener('visibilitychange', onVisibility);
-
-    if (!(pauseWhenHidden && doc?.visibilityState === 'hidden')) await start();
-
-    return () => {
+    const dispose = (): void => {
+      if (disposed) return;
       disposed = true;
-      if (pauseWhenHidden && doc) doc.removeEventListener('visibilitychange', onVisibility);
-      stopEngine?.();
-      stopEngine = null;
+      doc?.removeEventListener('visibilitychange', onVisibility);
+      halt();
       onStatus('stopped');
     };
+
+    doc?.addEventListener('visibilitychange', onVisibility);
+    if (doc?.visibilityState !== 'hidden') {
+      try {
+        await start();
+      } catch (e) {
+        dispose(); // no listener left behind to re-prompt for the microphone
+        throw e;
+      }
+    } else {
+      onStatus('paused');
+    }
+    return dispose;
   };
 }

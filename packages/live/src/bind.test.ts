@@ -25,9 +25,9 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe('bindLive', () => {
   it('dispatches bound detections through the registry (the one-command test)', async () => {
     const { registry, log } = player();
-    const voice = pushSource('voice', { now: () => 0 });
+    const voice = pushSource({ now: () => 0 });
     const session = bindLive(registry, {
-      sources: voice.source,
+      sources: { voice: voice.source },
       bindings: [
         { on: 'play', command: 'player.play' },
         { on: ['next', 'skip'], command: 'player.next' },
@@ -44,9 +44,9 @@ describe('bindLive', () => {
 
   it('tells sources the vocabulary (after the user map)', async () => {
     const { registry } = player();
-    const voice = pushSource('voice');
+    const voice = pushSource();
     const session = bindLive(registry, {
-      sources: [voice.source],
+      sources: { voice: voice.source },
       bindings: [{ on: 'play', command: 'player.play' }],
       userMap: { version: 1, overrides: { 'player.next': { kind: 'add', triggers: [{ on: 'onward' }] } } },
     });
@@ -57,7 +57,7 @@ describe('bindLive', () => {
   it('passes params from event values', async () => {
     const { registry, log } = player();
     const session = bindLive(registry, {
-      sources: replaySource([{ source: 'motion', label: 'tempo', score: 1, t: 0, values: { speed: 1.5 } }]),
+      sources: { motion: replaySource([{ source: 'motion', label: 'tempo', score: 1, t: 0, values: { speed: 1.5 } }]) },
       bindings: [{ on: 'tempo', command: 'player.rate', paramsFrom: { rate: 'speed' } }],
     });
     await session.ready;
@@ -76,9 +76,9 @@ describe('bindLive', () => {
       defineCommand({ id: 'player.next', title: 'Next', when: 'armed', execute: () => (log.push('next'), ok(null)) }),
     );
     const results: boolean[] = [];
-    const voice = pushSource('voice');
+    const voice = pushSource();
     bindLive(registry, {
-      sources: voice.source,
+      sources: { voice: voice.source },
       bindings: [
         { on: 'coach', command: 'voice.arm' },
         { on: 'next', command: 'player.next' },
@@ -86,6 +86,7 @@ describe('bindLive', () => {
       contextProvider: () => ({ armed }),
       onDispatched: (_cmd, result, d) => d.command === 'player.next' && results.push(result.ok),
     });
+    await flush();
     voice.push({ label: 'next', t: 0 });
     await flush();
     voice.push({ label: 'coach', t: 2000 });
@@ -100,10 +101,12 @@ describe('bindLive', () => {
     const { registry } = player();
     const seen: Array<[string, number]> = [];
     const session = bindLive(registry, {
-      sources: replaySource([
-        { source: 'voice', label: 'next', score: 1, t: 0 },
-        { source: 'voice', label: 'next', score: 1, t: 100 },
-      ]),
+      sources: {
+        voice: replaySource([
+          { source: 'voice', label: 'next', score: 1, t: 0 },
+          { source: 'voice', label: 'next', score: 1, t: 100 },
+        ]),
+      },
       bindings: [{ on: 'next', command: 'player.next' }],
       onEvent: (e, ds) => seen.push([e.label, ds.length]),
     });
@@ -122,7 +125,7 @@ describe('bindLive', () => {
       emitLater = (label) => emit({ source: 's', label, score: 1, t: 0 });
       return stopSpy;
     };
-    const session = bindLive(registry, { sources: source, bindings: [{ on: 'play', command: 'player.play' }] });
+    const session = bindLive(registry, { sources: { s: source }, bindings: [{ on: 'play', command: 'player.play' }] });
     await session.ready;
     session.stop();
     session.stop();
@@ -133,13 +136,89 @@ describe('bindLive', () => {
 
     const onError = vi.fn();
     const failing = bindLive(registry, {
-      sources: async () => {
-        throw new Error('no microphone');
+      sources: {
+        mic: async () => {
+          throw new Error('no microphone');
+        },
       },
       bindings: [],
       onError,
     });
     await expect(failing.ready).rejects.toThrow('no microphone');
     expect(onError).toHaveBeenCalled();
+  });
+
+  it('contains throwing callbacks and a throwing context provider', async () => {
+    const { registry, log } = player();
+    const onError = vi.fn();
+    const voice = pushSource();
+    const session = bindLive(registry, {
+      sources: { voice: voice.source },
+      bindings: [{ on: 'play', command: 'player.play' }, { on: 'next', command: 'player.next' }],
+      onEvent: () => {
+        throw new Error('ui');
+      },
+      onDispatched: () => {
+        throw new Error('after');
+      },
+      onError,
+    });
+    await session.ready;
+    expect(() => voice.push({ label: 'play', t: 0 })).not.toThrow();
+    await flush();
+    expect(log).toEqual(['player.play']);
+    expect(onError.mock.calls.map((c) => (c[0] as Error).message)).toEqual(['ui', 'after']);
+  });
+
+  it('does not dispatch commands outside the allowed tiers', async () => {
+    const { registry, log } = player();
+    registry.register(defineCommand({ id: 'lab.beta', title: 'Beta', tier: 'experimental', execute: () => (log.push('beta'), ok(null)) }));
+    const voice = pushSource();
+    const onError = vi.fn();
+    bindLive(registry, { sources: { voice: voice.source }, bindings: [{ on: 'beta', command: 'lab.beta' }], onError });
+    await flush();
+    voice.push({ label: 'beta', t: 0 });
+    await flush();
+    expect(log).toEqual([]);
+    expect(onError).toHaveBeenCalled();
+  });
+
+  it('a bad stored user map is reported, not thrown', () => {
+    const { registry } = player();
+    const onError = vi.fn();
+    expect(() =>
+      bindLive(registry, {
+        sources: {},
+        bindings: [{ on: 'play', command: 'player.play' }],
+        userMap: { version: 1, overrides: { 'player.play': { kind: 'replace' } } },
+        onError,
+      }),
+    ).not.toThrow();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('setUserMap restarts only sources whose vocabulary changed, and applies the new words', async () => {
+    const { registry, log } = player();
+    const starts: Record<string, string[][]> = { voice: [], hand: [] };
+    let emitVoice: ((label: string, t: number) => void) | undefined;
+    const tracked = (name: string): LiveSource => (emit, info) => {
+      starts[name]!.push([...info.labels]);
+      if (name === 'voice') emitVoice = (label, t) => emit({ source: 'voice', label, score: 1, t });
+      return () => {};
+    };
+    const session = bindLive(registry, {
+      sources: { voice: tracked('voice'), hand: tracked('hand') },
+      bindings: [
+        { on: 'next', source: 'voice', command: 'player.next' },
+        { on: 'palm', source: 'hand', command: 'player.pause' },
+      ],
+    });
+    await session.ready;
+    await session.setUserMap({ version: 1, overrides: { 'player.next': { kind: 'replace', triggers: [{ on: 'onward' }] } } });
+    expect(starts.voice).toEqual([['next'], ['onward']]);
+    expect(starts.hand).toEqual([['palm']]);
+    emitVoice?.('onward', 0);
+    await flush();
+    expect(log).toEqual(['player.next']);
   });
 });

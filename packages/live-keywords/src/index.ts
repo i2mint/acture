@@ -22,6 +22,7 @@ export type {
   KeywordDetection,
   KeywordStatus,
   WebSpeechEngineOptions,
+  LocalMode,
   SpeechRecognitionLike,
   SpeechRecognitionCtor,
 } from './engine.js';

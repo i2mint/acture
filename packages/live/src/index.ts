@@ -28,6 +28,7 @@ export {
   paramsFor,
   matches,
   labelsOf,
+  sanitizeUserMap,
   DEFAULT_GATE,
   EMPTY_USER_MAP,
 } from './mapping.js';
@@ -45,6 +46,7 @@ export type {
   GateOptions,
   LiveBinding,
   LiveTrigger,
+  LiveTuning,
   LiveOverride,
   UserLiveMap,
   LiveDecision,

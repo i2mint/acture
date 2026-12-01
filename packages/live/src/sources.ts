@@ -15,8 +15,8 @@ function defaultNow(): number {
 export interface PushSource {
   /** Pass this to `bindLive({ sources })`. */
   readonly source: LiveSource;
-  /** Push an event into every running binding. `t` defaults to `now()`,
-   *  `score` to 1, `source` to the push source's name. */
+  /** Push an event into every running binding. `t` defaults to `now()`
+   *  (`performance.now()`), `score` to 1, `source` to the source's name. */
   push(event: Partial<LiveEvent> & Pick<LiveEvent, 'label'>): void;
   /** The labels the bindings currently listen for (empty before start). */
   readonly labels: readonly string[];
@@ -28,21 +28,23 @@ export interface PushSource {
  * acture-live without a dedicated plugin:
  *
  * ```ts
- * const hand = pushSource('hand');
- * bindLive(registry, { sources: [hand.source], bindings });
- * myGestureMachine.onGesture((g) => hand.push({ label: g.name, score: g.confidence }));
+ * const hand = pushSource();
+ * bindLive(registry, { sources: { hand: hand.source }, bindings });
+ * myGestureMachine.onGesture((g) => hand.push({ label: g.name, score: g.confidence, t: g.capturedAt }));
  * ```
+ *
+ * Pushed events take the source's name (its key in `bindLive({ sources })`)
+ * unless they set `source`.
  */
-export function pushSource(
-  name: string,
-  options: { now?: () => number } = {},
-): PushSource {
+export function pushSource(options: { now?: () => number } = {}): PushSource {
   const now = options.now ?? defaultNow;
   const sinks = new Set<Emit>();
   let labels: readonly string[] = [];
+  let name = 'push';
   const source: LiveSource = (emit: Emit, info: SourceInfo) => {
     sinks.add(emit);
     labels = info.labels;
+    name = info.name;
     return () => {
       sinks.delete(emit);
     };

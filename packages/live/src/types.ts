@@ -25,9 +25,13 @@ export interface LiveEvent {
   /** Confidence in `[0, 1]`. A detector that is certain (a MIDI note) emits `1`.
    *  A frame-wise classifier may emit `0` for a label to say "released". */
   readonly score: number;
-  /** When it was observed, in milliseconds, in the detector's own clock
-   *  (stamp with the capture time, not the time it was noticed). The gate
-   *  uses only these stamps, never the wall clock, so replays are exact. */
+  /** When it was observed, in milliseconds, in ONE monotonic clock shared by
+   *  every source of a session: the `performance.now()` domain (convert
+   *  `AudioContext` or MIDI timestamps to it). Stamp the capture time, not
+   *  the time the event was noticed. The gate uses only these stamps, never
+   *  the wall clock, so replays are exact; a stamp earlier than the previous
+   *  one for the same binding resets that binding's state rather than being
+   *  read as "within the window". */
   readonly t: number;
   /** Numeric features that ride along (speed, loudness, pitch, …). */
   readonly values?: Readonly<Record<string, number>>;
@@ -38,8 +42,13 @@ export type Emit = (event: LiveEvent) => void;
 
 /** What a source is told when it starts. */
 export interface SourceInfo {
-  /** The labels the current bindings listen for (after the user map). A
-   *  keyword source uses this as its vocabulary; others may ignore it. */
+  /** The source's name: its key in `bindLive({ sources })`. Use it as the
+   *  `source` of the events it emits. */
+  readonly name: string;
+  /** The labels the bindings for this source listen for (bindings with this
+   *  `source` or none), after the user map. A keyword source uses this as
+   *  its vocabulary; others may ignore it. When the user map changes the
+   *  vocabulary, `bindLive` restarts the source with the new labels. */
   readonly labels: readonly string[];
 }
 
@@ -65,7 +74,9 @@ export interface GateOptions {
   /** Refractory period: after firing, the binding cannot fire again for this long. */
   readonly cooldownMs?: number;
   /** A present label with no new supporting event for this long counts as
-   *  released (tracking loss, or a one-shot detector such as a keyword spotter). */
+   *  released (tracking loss, or a one-shot detector such as a keyword
+   *  spotter). For a frame-wise classifier, set it to at least twice the
+   *  frame interval (a 5 fps classifier needs 400 ms or more). */
   readonly graceMs?: number;
 }
 
@@ -82,13 +93,28 @@ export interface LiveBinding extends GateOptions {
   readonly command: string;
   /** Static params passed to the command. */
   readonly params?: Readonly<Record<string, unknown>>;
-  /** Params read from the event: `{ rate: 'speed' }` passes `event.values.speed`
-   *  as `rate`. `'score'` and `'t'` read the event's own fields. */
+  /** Params read from the event: `{ level: 'loudness' }` passes
+   *  `event.values.loudness` as `level`. `'$score'` and `'$t'` read the event's
+   *  own fields. Read once, when the binding fires (continuous control is not
+   *  a v1 feature). */
   readonly paramsFrom?: Readonly<Record<string, string>>;
 }
 
-/** A binding without its command, as written in a user override. */
+/**
+ * A binding without its command, as written in a user override. Fields the
+ * user leaves out (`source`, `params`, `paramsFrom`, gate settings) are
+ * inherited from the developer's first binding for that command, so
+ * replacing a word never drops what the command needs.
+ */
 export type LiveTrigger = Omit<LiveBinding, 'command'>;
+
+/** User tuning of the gate for one label, optionally on one source only. */
+export interface LiveTuning extends GateOptions {
+  readonly label: string;
+  /** Restrict to this source (a voice "stop" and a gesture "stop" have
+   *  different score scales). Default: every source. */
+  readonly source?: string;
+}
 
 /** One user override for a single command (same three verbs as acture-hotkeys' keymap). */
 export type LiveOverride =
@@ -105,9 +131,11 @@ export interface UserLiveMap {
   readonly version: 1;
   /** Per-command trigger overrides, keyed by command id. */
   readonly overrides?: Readonly<Record<string, LiveOverride>>;
-  /** Per-label tuning that applies to every binding on that label, e.g. a
-   *  user whose "pause" fires too easily raises `{ pause: { minScore: 0.8 } }`. */
-  readonly tuning?: Readonly<Record<string, GateOptions>>;
+  /** Per-label gate tuning, over the developer's settings, e.g. a user whose
+   *  "pause" fires too easily adds `{ label: 'pause', minScore: 0.8 }`. It
+   *  applies to that label only, not to its synonyms. Source-specific entries
+   *  win over source-free ones. */
+  readonly tuning?: readonly LiveTuning[];
 }
 
 /** What the mapper decided for one event: a command to dispatch. */

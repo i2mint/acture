@@ -23,7 +23,7 @@ import { bindLive } from 'acture-live';
 import { keywordSource, transportBindings } from 'acture-live-keywords';
 
 const session = bindLive(registry, {
-  sources: [keywordSource()],
+  sources: { voice: keywordSource() },
   bindings: transportBindings({
     play: 'player.play', pause: 'player.pause',
     next: 'player.next', previous: 'player.previous',
@@ -39,24 +39,26 @@ Bindings are data:
 ```ts
 const bindings = [
   { on: ['next', 'skip'], command: 'player.next' },
-  { on: 'open_palm', source: 'hand', command: 'player.pause', minScore: 0.8, releaseScore: 0.6, holdMs: 300 },
-  { on: 'tempo', source: 'motion', command: 'player.setRate', paramsFrom: { rate: 'speed' } },
+  { on: 'open_palm', source: 'hand', command: 'player.pause', minScore: 0.8, releaseScore: 0.6, holdMs: 300, graceMs: 500 },
+  { on: 'louder', source: 'voice', command: 'player.volumeUp', paramsFrom: { level: 'loudness' } },
 ];
 ```
+
+Sources are named by their key in `sources`; a binding with `source` listens to that source only, and each source is told only the labels it can trigger. `paramsFrom` reads `event.values` (or `$score`, `$t`, `$label`, `$source`) once, when the binding fires.
 
 ## Any detector you already have: `pushSource`
 
 ```ts
 import { bindLive, pushSource } from 'acture-live';
 
-const hand = pushSource('hand');
-bindLive(registry, { sources: [hand.source], bindings });
+const hand = pushSource();
+bindLive(registry, { sources: { hand: hand.source }, bindings });
 myGestureClassifier.onFrame((g) => hand.push({ label: g.name, score: g.confidence, t: g.capturedAt }));
 ```
 
 ## The gate (stabilisation)
 
-Per binding, edge-triggered, using event time only (so a recorded trace replays to the same decisions):
+Per binding, label and source, edge-triggered, using event time only (so a recorded trace replays to the same decisions). All sources stamp `t` in one clock, `performance.now()`:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -64,9 +66,9 @@ Per binding, edge-triggered, using event time only (so a recorded trace replays 
 | `releaseScore` | = `minScore` | score below which it is released; lower it for hysteresis (Schmitt trigger) |
 | `holdMs` | 0 | dwell: presence needed before firing (gestures: try 200 to 300) |
 | `cooldownMs` | 1000 | refractory period after firing |
-| `graceMs` | 300 | no supporting event for this long releases the label (tracking loss; one-shot detectors) |
+| `graceMs` | 300 | no supporting event for this long releases the label (tracking loss; one-shot detectors). A frame-wise classifier needs at least twice its frame interval |
 
-A binding fires once per presence. Across bindings and sources, the same command cannot fire twice within `dedupMs` (default 500), so "next" said while swiping dispatches once. Set defaults for all bindings with `bindLive(registry, { gate: { minScore: 0.7 } })`.
+A binding fires once per presence. Live input dispatches only `stable` commands unless you pass `tiers`. Across bindings and sources, the same command cannot fire twice within `dedupMs` (default 500), so "next" said while swiping dispatches once. Set defaults for all bindings with `bindLive(registry, { gate: { minScore: 0.7 } })`.
 
 ## End-user editing and tuning: `userMap`
 
@@ -81,10 +83,14 @@ bindLive(registry, {
       'player.next': { kind: 'add', triggers: [{ on: 'onward' }] },
       'player.previous': { kind: 'remove' },
     },
-    tuning: { pause: { minScore: 0.85 } },   // "pause" fires too easily for this user
+    tuning: [{ label: 'pause', minScore: 0.85 }],   // "pause" fires too easily for this user
   },
 });
+// a settings panel saved a new map:
+await session.setUserMap(newMap);   // sources whose words changed restart with the new vocabulary
 ```
+
+A user trigger inherits the developer binding's `source`, `params` and gate settings unless it restates them. The map usually comes from storage, so `bindLive` checks it (`sanitizeUserMap`): bad entries are skipped and reported to `onError`, never thrown.
 
 `detectConflicts(resolveBindings(bindings, userMap))` lists words bound to two commands, for the editor to warn about. Sources are told the resulting vocabulary, so a word the user adds is listened for.
 

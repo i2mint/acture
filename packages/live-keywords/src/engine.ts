@@ -10,7 +10,10 @@
 
 import { matchKeywords } from './match.js';
 
-/** One keyword heard. `t` is in the `performance.now()` clock, in ms. */
+/** One keyword heard. `t` is in the `performance.now()` clock, in ms: the
+ *  time the occurrence was first heard. An engine may report the same
+ *  occurrence again with the same `t` and a better score (e.g. when a
+ *  recogniser's final result arrives); the gate treats it as one presence. */
 export interface KeywordDetection {
   readonly label: string;
   readonly score: number;
@@ -25,14 +28,16 @@ export interface KeywordEngineStart {
   readonly keywords: readonly string[];
   /** Report a detection. */
   readonly onDetection: (d: KeywordDetection) => void;
-  /** Report an error that does not stop the engine (it keeps trying). */
+  /** Report a problem after start: transient ones (the engine keeps trying)
+   *  and fatal ones (it has stopped). */
   readonly onError?: (e: unknown) => void;
 }
 
 /**
- * A keyword engine: start listening for a vocabulary, resolve to a stop
- * function once listening. Reject if it cannot start at all (no API, no
- * permission, no on-device model when one is required).
+ * A keyword engine: start listening for a vocabulary; resolve to a stop
+ * function once actually listening (microphone granted); reject if it
+ * cannot start (no API, permission denied, no on-device model when one is
+ * required).
  */
 export type KeywordEngine = (start: KeywordEngineStart) => Promise<() => void>;
 
@@ -61,6 +66,7 @@ export interface SpeechRecognitionLike {
   interimResults: boolean;
   maxAlternatives: number;
   processLocally?: boolean;
+  onstart: (() => void) | null;
   onresult: ((e: SpeechResultEventLike) => void) | null;
   onerror: ((e: SpeechErrorEventLike) => void) | null;
   onend: (() => void) | null;
@@ -83,6 +89,9 @@ export function findSpeechRecognition(): SpeechRecognitionCtor | undefined {
   return g.SpeechRecognition ?? g.webkitSpeechRecognition;
 }
 
+/** Where recognition may run. */
+export type LocalMode = 'prefer' | 'require' | 'any';
+
 export interface WebSpeechEngineOptions {
   /** BCP 47 language of the keywords. Default: `'en-US'`. */
   readonly lang?: string;
@@ -94,21 +103,52 @@ export interface WebSpeechEngineOptions {
    * - `'require'`: on-device only; refuse to start otherwise.
    * - `'any'`: the browser's default.
    */
-  readonly local?: 'prefer' | 'require' | 'any';
-  /** Score given to a keyword heard in an interim (not yet final) result,
-   *  which carries no confidence. Interim results make the response fast.
-   *  Default: 0.7. Final results use the recogniser's confidence when it
-   *  gives one, else 0.9. */
+  readonly local?: LocalMode;
+  /** Score of a keyword heard in an interim (not yet final) result, which
+   *  carries no confidence. Interim results make the response fast.
+   *  Default: 0.7. When the result becomes final with a higher confidence,
+   *  the occurrence is reported again with that confidence and the same
+   *  `t`, so a per-word `minScore` above 0.7 still works (it just waits for
+   *  the final result). A final result without a confidence scores 0.9. */
   readonly interimScore?: number;
   /** Recogniser alternatives to scan per result. Default: 3. */
   readonly maxAlternatives?: number;
+  /** Delay before restarting after a session ended with an error, doubled on
+   *  each consecutive failure up to `maxRestartDelayMs`, reset by a result.
+   *  Defaults: 250 and 10000. */
+  readonly restartDelayMs?: number;
+  readonly maxRestartDelayMs?: number;
   /** The recogniser constructor. Default: the browser's. Inject for tests. */
   readonly recognition?: SpeechRecognitionCtor;
   /** Clock for detection stamps. Default: `performance.now`. */
   readonly now?: () => number;
+  /** Timer for restart delays. Default: `setTimeout`. Inject for tests. */
+  readonly schedule?: (fn: () => void, ms: number) => void;
 }
 
-const FATAL_ERRORS = new Set(['not-allowed', 'service-not-allowed', 'language-not-supported']);
+/** Errors after which the recogniser cannot work: stop and report. */
+const FATAL_ERRORS: ReadonlySet<string> = new Set([
+  'not-allowed',
+  'service-not-allowed',
+  'language-not-supported',
+  'audio-capture',
+]);
+/** Routine end-of-session signals: restart quietly. Anything else is reported. */
+const ROUTINE_ERRORS: ReadonlySet<string> = new Set(['no-speech', 'aborted']);
+
+/** How each local mode turns the availability status into `processLocally`
+ *  (or refuses). */
+const LOCAL_POLICY: Readonly<Record<LocalMode, (status: string, lang: string) => boolean>> = {
+  any: () => false,
+  prefer: (status) => status === 'available',
+  require: (status, lang) => {
+    if (status === 'available') return true;
+    throw new Error(
+      `acture-live-keywords: on-device recognition for '${lang}' is ${status}; ` +
+        "pass local: 'prefer' to allow the browser's default recogniser",
+    );
+  },
+};
 
 /**
  * The default engine: the Web Speech API in continuous mode, matched
@@ -116,21 +156,25 @@ const FATAL_ERRORS = new Set(['not-allowed', 'service-not-allowed', 'language-no
  * cost is a full recogniser rather than a tiny keyword model, so it is not
  * the lowest-energy option (see the package README).
  *
- * Each keyword occurrence in a result is reported once, as soon as it
- * appears (interim), and not again when the result becomes final. The
- * recogniser is restarted when the browser ends a continuous session.
+ * Each keyword occurrence is reported once, as soon as it appears (interim),
+ * and again only if the final result is more confident. The recogniser is
+ * restarted when the browser ends a continuous session, with backoff after
+ * errors.
  */
 export function webSpeechEngine(options: WebSpeechEngineOptions = {}): KeywordEngine {
   const lang = options.lang ?? 'en-US';
   const localMode = options.local ?? 'prefer';
   const interimScore = options.interimScore ?? 0.7;
   const maxAlternatives = options.maxAlternatives ?? 3;
+  const baseDelay = options.restartDelayMs ?? 250;
+  const maxDelay = options.maxRestartDelayMs ?? 10_000;
   const now = options.now ?? (() => globalThis.performance?.now() ?? Date.now());
+  const schedule = options.schedule ?? ((fn, ms) => void setTimeout(fn, ms));
 
   return async ({ keywords, onDetection, onError }) => {
     const Ctor = options.recognition ?? findSpeechRecognition();
     if (!Ctor) throw new Error('acture-live-keywords: this browser has no SpeechRecognition');
-    const processLocally = await decideLocal(Ctor, lang, localMode);
+    const processLocally = LOCAL_POLICY[localMode](await availability(Ctor, lang), lang);
 
     const recognizer = new Ctor();
     recognizer.lang = lang;
@@ -139,47 +183,98 @@ export function webSpeechEngine(options: WebSpeechEngineOptions = {}): KeywordEn
     recognizer.maxAlternatives = maxAlternatives;
     if (processLocally) recognizer.processLocally = true;
 
-    // Occurrences already reported, per result index: a result grows from
-    // interim to final, so only the new occurrences are reported.
-    let reported = new Map<number, number>();
+    // Per result index: for each keyword, its occurrences reported so far
+    // (stamp and best score). Counting per keyword, not by position, makes
+    // interim revisions ("next" → "stop next") report only what is new.
+    let reported = new Map<number, Map<string, Array<{ t: number; score: number }>>>();
     let running = true;
+    let failures = 0;
+    let erroredThisSession = false;
 
-    recognizer.onresult = (e) => {
+    const onResults = (e: SpeechResultEventLike): void => {
+      failures = 0;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const result = e.results[i];
         if (!result) continue;
         const { matches, confidence } = bestAlternative(result, keywords);
-        const already = reported.get(i) ?? 0;
-        if (matches.length <= already) continue;
-        reported.set(i, matches.length);
         const score = result.isFinal ? (confidence > 0 ? confidence : 0.9) : interimScore;
-        const t = now();
-        for (const m of matches.slice(already)) onDetection({ label: m, score, t });
+        const seen = reported.get(i) ?? new Map<string, Array<{ t: number; score: number }>>();
+        reported.set(i, seen);
+        const counts = new Map<string, number>();
+        for (const label of matches) {
+          const k = counts.get(label) ?? 0;
+          counts.set(label, k + 1);
+          const list = seen.get(label) ?? [];
+          seen.set(label, list);
+          const prior = list[k];
+          if (!prior) {
+            const t = now();
+            list.push({ t, score });
+            onDetection({ label, score, t });
+          } else if (score > prior.score) {
+            prior.score = score; // more confident (final): report again, same occurrence
+            onDetection({ label, score, t: prior.t });
+          }
+        }
       }
     };
-    recognizer.onerror = (e) => {
-      if (FATAL_ERRORS.has(e.error)) {
+
+    return new Promise<() => void>((resolve, reject) => {
+      let started = false;
+      const stop = (): void => {
         running = false;
-        onError?.(new Error(`acture-live-keywords: speech recognition error '${e.error}'`));
-      }
-      // 'no-speech', 'aborted', 'network' and the like: onend restarts.
-    };
-    recognizer.onend = () => {
-      reported = new Map(); // a new session numbers its results from 0
-      if (!running) return;
+        recognizer.onresult = null;
+        recognizer.abort();
+      };
+      recognizer.onstart = () => {
+        if (started) return;
+        started = true;
+        resolve(stop);
+      };
+      recognizer.onresult = onResults;
+      recognizer.onerror = (e) => {
+        if (FATAL_ERRORS.has(e.error)) {
+          running = false;
+          const err = new Error(`acture-live-keywords: speech recognition error '${e.error}'`);
+          if (started) onError?.(err);
+          else reject(err);
+          return;
+        }
+        erroredThisSession = true;
+        if (!ROUTINE_ERRORS.has(e.error)) {
+          onError?.(new Error(`acture-live-keywords: speech recognition error '${e.error}' (retrying)`));
+        }
+      };
+      recognizer.onend = () => {
+        reported = new Map(); // a new session numbers its results from 0
+        if (!started) {
+          if (running) reject(new Error('acture-live-keywords: speech recognition ended before it started'));
+          return;
+        }
+        if (!running) return;
+        const restart = (): void => {
+          if (!running) return;
+          try {
+            recognizer.start();
+          } catch (err) {
+            onError?.(err);
+          }
+        };
+        if (erroredThisSession) {
+          erroredThisSession = false;
+          const delay = Math.min(baseDelay * 2 ** failures, maxDelay);
+          failures += 1;
+          schedule(restart, delay);
+        } else {
+          restart();
+        }
+      };
       try {
         recognizer.start();
       } catch (err) {
-        onError?.(err);
+        reject(err);
       }
-    };
-    recognizer.start();
-
-    return () => {
-      running = false;
-      recognizer.onresult = null;
-      recognizer.abort();
-    };
+    });
   };
 }
 
@@ -194,29 +289,16 @@ function bestAlternative(
     const alt = result[a];
     if (!alt) continue;
     const matches = matchKeywords(alt.transcript, keywords).map((m) => m.keyword);
-    if (matches.length > best.matches.length) best = { matches, confidence: alt.confidence };
+    if (a === 0 || matches.length > best.matches.length) best = { matches, confidence: alt.confidence };
   }
   return best;
 }
 
-async function decideLocal(
-  Ctor: SpeechRecognitionCtor,
-  lang: string,
-  mode: 'prefer' | 'require' | 'any',
-): Promise<boolean> {
-  if (mode === 'any') return false;
-  let status = 'unavailable';
+async function availability(Ctor: SpeechRecognitionCtor, lang: string): Promise<string> {
+  if (!Ctor.available) return 'unavailable';
   try {
-    if (Ctor.available) status = await Ctor.available({ langs: [lang], processLocally: true });
+    return await Ctor.available({ langs: [lang], processLocally: true });
   } catch {
-    status = 'unavailable';
+    return 'unavailable';
   }
-  const local = status === 'available';
-  if (mode === 'require' && !local) {
-    throw new Error(
-      `acture-live-keywords: on-device recognition for '${lang}' is ${status}; ` +
-        "pass local: 'prefer' to allow the browser's default recogniser",
-    );
-  }
-  return local;
 }

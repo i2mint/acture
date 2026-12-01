@@ -18,9 +18,11 @@ source ──► detector ──► LiveEvent { source, label, score, t, values?
 | Stage | Owner | Notes |
 |---|---|---|
 | source + detector | a plugin (`acture-live-keywords`), the app's own detector via `pushSource`, or hand-written | modality-specific; emits the one event shape |
-| gate | `acture-live` (`createLiveMapper`) | one gate for all modalities; event time only, so traces replay |
+| gate | `acture-live` (`createLiveMapper`) | one gate for all modalities, state per (binding, label, source); event time only (one `performance.now()` clock), so traces replay |
 | bindings | the app (data), the user (sparse `UserLiveMap`) | `{ on, source?, command, params?, paramsFrom?, minScore?, releaseScore?, holdMs?, cooldownMs?, graceMs? }` |
-| dispatch | `acture-live` (`bindLive`) → `registry.dispatch(id, params, ctx)` | the command's `when` and schema still apply |
+| dispatch | `acture-live` (`bindLive`) → `registry.dispatch(id, params, ctx)` | the command's `when`, schema and tier (`tiers`, default stable) still apply |
+
+Sources are named: `bindLive(registry, { sources: { voice: keywordSource(), hand: hand.source } })`; each is told only the labels it can trigger. `session.setUserMap(map)` applies a user edit and restarts sources whose vocabulary changed.
 
 ## Decisions to surface
 
@@ -32,7 +34,8 @@ source ──► detector ──► LiveEvent { source, label, score, t, values?
 
 - **Bindings are data.** No conditions in a binding (hard-don't #1); availability is the command's `when`.
 - **Thresholds live in the gate, not in detectors.** A detector reports scores; the gate decides.
-- **Stamp events with capture time**, in one clock (`performance.now()`), and never read the wall clock in the gate.
+- **Stamp events with capture time**, in one clock (`performance.now()`), and never read the wall clock in the gate. A frame-wise classifier needs `graceMs` of at least twice its frame interval.
+- **The user map is untrusted input** (it comes from storage): `bindLive` sanitizes it; keep it that way.
 - **Feedback is part of the surface.** Use `onEvent` for a "heard: next" indicator and `onStatus` (keywords) for listening state; users repeat commands they cannot see were heard.
 - **Keep a non-live path** to every command (palette, hotkeys, buttons).
 - **Privacy.** Only events leave a detector; never persist raw audio or frames by default.

@@ -17,10 +17,11 @@ source ──► detector ──► event { source, label, score, t, values? } �
 
 ## The gate in about 40 lines
 
-Per binding, keep `{ present, since, lastSeen, fired, lastFire }` and, per event that matches the binding's label and source:
+Per binding, label and source (so synonyms and modalities never interfere), keep `{ present, since, lastSeen, fired, lastFire }` and, per event that matches:
 
 ```ts
-if (s.present && e.t - s.lastSeen > graceMs) s.present = false;          // lapsed
+const gap = e.t - s.lastSeen;
+if (s.present && (gap < 0 || gap > graceMs)) s.present = false;          // lapsed, or the clock went back
 if (s.present) {
   if (e.score < releaseScore) { s.present = false; return; }              // released (hysteresis)
   s.lastSeen = e.t;
@@ -33,11 +34,11 @@ s.fired = true; s.lastFire = e.t;
 dispatch(binding.command, params(binding, e));
 ```
 
-Defaults that suit a keyword spotter: `minScore 0.5`, `releaseScore = minScore`, `holdMs 0`, `cooldownMs 1000`, `graceMs 300`. For a frame-wise gesture classifier: `minScore 0.8`, `releaseScore 0.6`, `holdMs 300`. Use event time only, never `Date.now()` in the gate, so a recorded trace replays exactly. Add a per-command dedup window (500 ms) if two modalities can trigger the same command.
+Defaults that suit a keyword spotter: `minScore 0.5`, `releaseScore = minScore`, `holdMs 0`, `cooldownMs 1000`, `graceMs 300`. For a frame-wise gesture classifier: `minScore 0.8`, `releaseScore 0.6`, `holdMs 300`, and `graceMs` at least twice the frame interval. Use event time only, never `Date.now()` in the gate, so a recorded trace replays exactly. Add a per-command dedup window (500 ms) if two modalities can trigger the same command.
 
 ## User-editable words and tuning
 
-Keep the developer bindings as the default and store only the user's changes, keyed by command id, with three verbs (`replace`, `add`, `remove`) and a per-label `tuning` of gate settings. This is the same sparse-override model as the keymap layer in [`hand-written-keymap-override.md`](hand-written-keymap-override.md). Resolve at start, warn on a word bound to two commands, and give the detector the resolved vocabulary.
+Keep the developer bindings as the default and store only the user's changes, keyed by command id, with three verbs (`replace`, `add`, `remove`; a user trigger inherits the developer binding's source, params and gate settings) and a list of per-label (optionally per-source) gate `tuning`. Validate the stored map before use: it is untrusted input. This is the same sparse-override model as the keymap layer in [`hand-written-keymap-override.md`](hand-written-keymap-override.md). Resolve at start, warn on a word bound to two commands, and give the detector the resolved vocabulary.
 
 ## Spoken keywords without a model: the Web Speech API
 
@@ -46,19 +47,23 @@ const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 const rec = new Rec();
 Object.assign(rec, { lang: 'en-US', continuous: true, interimResults: true, maxAlternatives: 3 });
 if (await Rec.available?.({ langs: ['en-US'], processLocally: true }) === 'available') rec.processLocally = true;
-const seen = new Map<number, number>();               // result index → occurrences already reported
+const seen = new Map<number, Map<string, number>>();   // result index → keyword → occurrences reported
 rec.onresult = (ev) => {
   for (let i = ev.resultIndex; i < ev.results.length; i++) {
     const words = matchKeywords(ev.results[i][0].transcript, vocabulary);   // token-boundary match
-    for (const w of words.slice(seen.get(i) ?? 0)) emit({ source: 'voice', label: w, score: ev.results[i].isFinal ? 0.9 : 0.7, t: performance.now() });
-    seen.set(i, words.length);
+    const done = seen.get(i) ?? new Map(); seen.set(i, done);
+    const count = new Map<string, number>();
+    for (const w of words) {
+      const k = (count.get(w) ?? 0) + 1; count.set(w, k);
+      if (k > (done.get(w) ?? 0)) { done.set(w, k); emit({ source: 'voice', label: w, score: ev.results[i].isFinal ? 0.9 : 0.7, t: performance.now() }); }
+    }
   }
 };
-rec.onend = () => { seen.clear(); if (running) rec.start(); };   // browsers end continuous sessions
+rec.onend = () => { seen.clear(); if (running) setTimeout(() => rec.start(), backoff()); };   // browsers end continuous sessions
 rec.start();
 ```
 
-Report each occurrence once, on the interim result, so the response is fast and the final result does not fire it again. Restart on `end`. Stop on `visibilitychange` to hidden and restart when visible.
+Count occurrences per keyword, not by position: interim results are revised ("next" becomes "stop next"), and only what is new should fire. Report on the interim result so the response is fast. Restart on `end`, with a growing delay after errors (an offline recogniser otherwise restarts in a tight loop). Treat `not-allowed` and `audio-capture` as fatal. Stop on `visibilitychange` to hidden and restart when visible, guarding against a start still in flight.
 
 **Energy.** The Web Speech API runs a full recogniser. For the lowest energy, run a small streaming keyword-spotting model (for example sherpa-onnx's open-vocabulary KWS compiled to WebAssembly) in a Worker fed by an AudioWorklet at 16 kHz, behind a voice-activity gate (Silero VAD), and emit the same events. Measure false accepts per hour with the app's own music playing: the page hears what it plays.
 
