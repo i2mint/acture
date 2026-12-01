@@ -173,6 +173,17 @@ The last "operate my app" piece: a human-in-the-loop gate for destructive/irreve
 
 ---
 
+### v1.19 — live input streams to commands (`acture-live`, `acture-live-keywords`) — complete (this increment)
+
+A new consumer surface: detections from live streams (spoken keywords now; hand/body/face gestures and musical events next) trigger registry commands. Asked for as a stream-agnostic core plus per-modality plugins. Research first: `docs/research/live/` (browser keyword spotting; user-defined keywords and tuning; event grammars, stabilisation and fusion).
+
+- **`acture-live` (core, modality-free).** One event shape `{ source, label, score, t, values? }`; JSON bindings `{ on, source?, command, params?, paramsFrom?, gate settings }`; one edge-triggered gate for all modalities (threshold, hysteresis, dwell, refractory cooldown, grace, cross-source dedup), on event time only so traces replay; a sparse `UserLiveMap` (replace / add / remove per command, per-label tuning) mirroring the hotkeys keymap; `detectConflicts`; `bindLive(registry, opts) → { ready, stop }`; `pushSource` (bridge any existing detector) and `replaySource`. No DOM, no audio, no models. The clutch is composition: a wake-word command + `when` clauses, no new field.
+- **`acture-live-keywords` (first plugin).** `keywordSource({ engine })` listens for exactly the bound vocabulary (after the user map), pauses when the page is hidden, reports status. Engine seam `({ keywords, onDetection }) => Promise<stop>`; default `webSpeechEngine()` (Web Speech API, continuous, interim-fast single-fire per occurrence, restart on end, `processLocally` when available: `local: prefer | require | any`). `transportBindings` for play / pause / next / previous with conservative synonyms.
+- **Not built, by evidence order:** a low-energy KWS engine (streaming KWS in WASM behind a VAD; needs a phone spike first, research-1 §6), a sequence operator ("A then B within T"), continuous value mapping (deadzone, curve, one-euro, rate limit), enrollment for user-defined words (research-2), gesture and MIDI plugins (apps bridge them with `pushSource` until a second app needs the same detector).
+- Hand-written equivalent `docs/hand-written-live.md`; skill `acture-live`. Both start at 0.1.0 via the changeset (new npm names: first publish by hand, then trusted publishing).
+
+---
+
 ## Next
 
 **The autonomous v1.12 + v1.13 chain is complete.** The remaining post-v1 items need user direction; the rewritten `docs/next_session.md` surfaces them. The candidates are: **`acture-state-jotai`** (atom-tree ↔ flat-state bridge is non-trivial per research-3; the adapter may not implement `PatchCapableAdapter` cleanly), **`acture-state-valtio`** (proxy-to-patch translation is non-trivial). (**`acture-sandbox`** is no longer a candidate — its isolation-only seam shipped in the extension-system increment; see below.) Pull-forward decisions are the user's; surface options with honest trade-offs when scheduled.

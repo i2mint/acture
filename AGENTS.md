@@ -68,6 +68,7 @@ Skills are how you load focused context. Each is a self-contained primer for one
 | `acture-e2e` | When testing through the registry (Playwright, Cypress, vitest browser). |
 | `acture-telemetry` | When observing dispatch via a sink. |
 | `acture-undo` | When wiring patch-based undo/redo over a `PatchCapableAdapter`. |
+| `acture-live` | When spoken keywords, gestures or musical events should trigger commands (`acture-live`, `acture-live-keywords`): pipeline, gate, user map, keyword engine seam. |
 | `acture-test-property` | When running fast-check property tests over the registry. |
 | `acture-python` | When calling an `acture-mcp-server` from Python via the PyPI `acture` client. |
 | **Migration workflow (strangler-fig, in order)** | |
@@ -112,9 +113,10 @@ Full discussion is in `docs/redesign_takeaways.md` §3 and the `acture-hard-dont
 - Dispatch instrumentation: `acture-telemetry` (v1.11) — sink + optional `redact` / `sampler`. `acture-undo` (v1.11) — patch-based undo/redo, transactions, `onEffect` host callback. `acture-devtools` — `<Inspector />`, `instrumentRegistry`, `enableTierWarnings`.
 - Tooling: `acture-build-tier` (regex + AST), `acture-cli` (`compare-schemas` + `snapshot`), `acture-codemods` (five research-4 §B.5 codemods), `eslint-plugin-acture-migration` (`acture/no-stale-wrap-mutation` + `acture/require-param-describe`).
 - Testing: `acture-e2e-playwright` (v1.7) — sequence engine + Playwright fixture; substrate for macros + e2e + property tests. `acture-test-property` (v1.12) — fast-check arbitraries replayed through the sequence engine.
+- Live input: `acture-live` (v1.19) — stream-agnostic detections → JSON bindings + user map → stabilising gate → dispatch; `acture-live-keywords` — spoken keywords source, swappable engine (Web Speech default). Research: `docs/research/live/`.
 - Python: `acture` on PyPI (v1.13) — thin MCP client, `ActureClient` as `Mapping[str, Command]`. ~300 LoC, depends only on the official `mcp` SDK.
 
-Hand-written equivalents (the dev-tool-first promise made reproducible) live at `docs/hand-written-{registry,command-sequence,telemetry,undo,test-property,python-client,a11y,native-menu}.md` and `docs/ai-codemod-recipe.md`.
+Hand-written equivalents (the dev-tool-first promise made reproducible) live at `docs/hand-written-{live,registry,command-sequence,telemetry,undo,test-property,python-client,a11y,native-menu}.md` and `docs/ai-codemod-recipe.md`.
 
 Three remaining post-v1 candidates require explicit user direction: `acture-state-jotai`, `acture-state-valtio`, `acture-sandbox`. The last is also gated on `docs/research/acture_research_prompts.md` Prompt 7 (drafted, not launched).
 
