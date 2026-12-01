@@ -11,13 +11,15 @@
 import { matchKeywords } from './match.js';
 
 /** One keyword heard. `t` is in the `performance.now()` clock, in ms: the
- *  time the occurrence was first heard. An engine may report the same
- *  occurrence again with the same `t` and a better score (e.g. when a
- *  recogniser's final result arrives); the gate treats it as one presence. */
+ *  capture time when the engine knows it, else when the occurrence was first
+ *  heard. An engine may report the same occurrence again with a better score
+ *  (a recogniser's final result): it then repeats the same `id`, and the
+ *  gate fires at most once per id. */
 export interface KeywordDetection {
   readonly label: string;
   readonly score: number;
   readonly t: number;
+  readonly id?: string;
 }
 
 /** Engine lifecycle, for a "listening / not listening" indicator. */
@@ -187,6 +189,7 @@ export function webSpeechEngine(options: WebSpeechEngineOptions = {}): KeywordEn
     // (stamp and best score). Counting per keyword, not by position, makes
     // interim revisions ("next" → "stop next") report only what is new.
     let reported = new Map<number, Map<string, Array<{ t: number; score: number }>>>();
+    let session = 0; // recogniser session, for occurrence ids
     let running = true;
     let failures = 0;
     let erroredThisSession = false;
@@ -207,13 +210,14 @@ export function webSpeechEngine(options: WebSpeechEngineOptions = {}): KeywordEn
           const list = seen.get(label) ?? [];
           seen.set(label, list);
           const prior = list[k];
+          const id = `${session}:${i}:${label}:${k}`;
           if (!prior) {
-            const t = now();
+            const t = now(); // Web Speech gives no capture time: first-heard time
             list.push({ t, score });
-            onDetection({ label, score, t });
+            onDetection({ label, score, t, id });
           } else if (score > prior.score) {
             prior.score = score; // more confident (final): report again, same occurrence
-            onDetection({ label, score, t: prior.t });
+            onDetection({ label, score, t: prior.t, id });
           }
         }
       }
@@ -240,13 +244,13 @@ export function webSpeechEngine(options: WebSpeechEngineOptions = {}): KeywordEn
           else reject(err);
           return;
         }
+        if (ROUTINE_ERRORS.has(e.error)) return; // silence: restart at once, no backoff
         erroredThisSession = true;
-        if (!ROUTINE_ERRORS.has(e.error)) {
-          onError?.(new Error(`acture-live-keywords: speech recognition error '${e.error}' (retrying)`));
-        }
+        onError?.(new Error(`acture-live-keywords: speech recognition error '${e.error}' (retrying)`));
       };
       recognizer.onend = () => {
         reported = new Map(); // a new session numbers its results from 0
+        session += 1;
         if (!started) {
           if (running) reject(new Error('acture-live-keywords: speech recognition ended before it started'));
           return;

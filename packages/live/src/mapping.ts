@@ -83,8 +83,16 @@ export function sanitizeUserMap(map: unknown): { map: UserLiveMap; problems: str
     if (!Array.isArray(m.tuning)) problems.push('tuning ignored: not a list');
     else {
       for (const t of m.tuning) {
-        if (typeof (t as { label?: unknown } | null)?.label === 'string') tuning.push(t as LiveTuning);
-        else problems.push('a tuning entry ignored: no label');
+        const label = (t as { label?: unknown } | null)?.label;
+        if (typeof label !== 'string') {
+          problems.push('a tuning entry ignored: no label');
+          continue;
+        }
+        const source = (t as { source?: unknown }).source;
+        const clean: LiveTuning = { label, ...(typeof source === 'string' ? { source } : {}), ...gateOf(t as GateOptions) };
+        const dropped = Object.keys(t as object).filter((k) => !(k in clean));
+        if (dropped.length) problems.push(`tuning for '${label}': ignored ${dropped.join(', ')} (not a valid setting)`);
+        tuning.push(clean);
       }
     }
   }
@@ -113,10 +121,12 @@ export function resolveBindings(
   const out: LiveBinding[] = [];
   const done = new Set<string>();
   const fromTriggers = (command: string, triggers: readonly LiveTrigger[]): LiveBinding[] => {
-    const base = bindings.find((b) => b.command === command);
-    // Inherit everything but the words; the user's own fields win.
-    const { on: _on, ...inherited } = base ?? ({} as Partial<LiveBinding>);
-    return triggers.map((t) => ({ ...inherited, ...t, command }));
+    const own = bindings.filter((b) => b.command === command);
+    // Inherit everything but the words and the source; the user's own fields win.
+    const { on: _on, source: _source, ...inherited } = own[0] ?? ({} as Partial<LiveBinding>);
+    const sources = new Set(own.map((b) => anySource(b.source)));
+    const source = sources.size === 1 ? [...sources][0] : undefined;
+    return triggers.map((t) => withSource({ ...inherited, ...t, command }, t.source ?? source));
   };
 
   for (const b of bindings) {
@@ -137,7 +147,16 @@ export function resolveBindings(
     if (done.has(command) || bindings.some((b) => b.command === command)) continue;
     if (o.kind !== 'remove') out.push(...fromTriggers(command, o.triggers));
   }
-  return out;
+  return out.map((b) => (b.source === '*' ? withSource(b, undefined) : b));
+}
+
+/** `'*'` and `undefined` both mean any source. */
+const anySource = (s: string | undefined): string | undefined => (s === '*' ? undefined : s);
+
+function withSource(b: LiveBinding, source: string | undefined): LiveBinding {
+  const { source: _drop, ...rest } = b;
+  const s = anySource(source);
+  return s === undefined ? rest : { ...rest, source: s };
 }
 
 /**
@@ -228,14 +247,14 @@ interface GateState {
   present: boolean;
   since: number; // when the label became present
   lastSeen: number; // last supporting event
+  newest: number; // newest stamp seen; older events are late
   fired: boolean; // fired during this presence
   lastFire: number; // -Infinity when never
+  firedIds: string[]; // recent occurrence ids that fired (bounded)
 }
 
-/** `t - since` lies in `[0, window)`. A negative gap (an event stamped
- *  before the last one: another clock, or reordering) is "no relation". */
-const within = (t: number, since: number, window: number): boolean =>
-  t - since >= 0 && t - since < window;
+/** How many fired occurrence ids each gate state remembers. */
+const FIRED_ID_MEMORY = 64;
 
 export interface LiveMapperOptions {
   /** The user's layer over `bindings`. Default: none. Pass it through
@@ -309,7 +328,7 @@ export function createLiveMapper(
   const stateFor = (key: string): GateState => {
     let s = states.get(key);
     if (!s) {
-      s = { present: false, since: 0, lastSeen: -Infinity, fired: false, lastFire: -Infinity };
+      s = { present: false, since: 0, lastSeen: -Infinity, newest: -Infinity, fired: false, lastFire: -Infinity, firedIds: [] };
       states.set(key, s);
     }
     return s;
@@ -321,9 +340,18 @@ export function createLiveMapper(
       if (!matches(binding, event)) return;
       const g = paramsFor_(i, event.label, event.source);
       const s = stateFor(`${i}\u0000${event.label}\u0000${event.source}`);
-      const gap = event.t - s.lastSeen;
-      if (s.present && (gap < 0 || gap > g.graceMs)) {
-        s.present = false; // the previous presence lapsed (or the clock went back)
+      const id = event.id;
+      if (id !== undefined && s.firedIds.includes(id)) return; // this occurrence already fired
+      if (event.t < s.newest) {
+        // Late: only an unfired occurrence re-reported with a passing score may fire.
+        if (id === undefined || event.score < g.minScore) return;
+        if (Math.abs(event.t - s.lastFire) < g.cooldownMs) return;
+        fire(s, binding, event);
+        return;
+      }
+      s.newest = event.t;
+      if (s.present && event.t - s.lastSeen > g.graceMs) {
+        s.present = false; // the previous presence lapsed
       }
       if (s.present) {
         if (event.score < g.releaseScore) {
@@ -340,15 +368,25 @@ export function createLiveMapper(
       }
       if (s.fired) return;
       if (event.t - s.since < g.holdMs) return;
-      if (within(event.t, s.lastFire, g.cooldownMs)) return;
+      if (event.t - s.lastFire < g.cooldownMs) return;
       s.fired = true; // consumed even when deduplicated below: one presence, one chance
-      s.lastFire = event.t;
-      const prev = lastCommandFire.get(binding.command) ?? -Infinity;
-      if (within(event.t, prev, dedupMs)) return;
-      lastCommandFire.set(binding.command, event.t);
-      out.push({ command: binding.command, params: paramsFor(binding, event), binding, event });
+      fire(s, binding, event);
     });
     return out;
+
+    function fire(s: GateState, binding: LiveBinding, event: LiveEvent): void {
+      s.lastFire = event.t;
+      if (event.id !== undefined) {
+        s.firedIds.push(event.id);
+        if (s.firedIds.length > FIRED_ID_MEMORY) s.firedIds.shift();
+      }
+      // Cross-source dedup is symmetric: a gesture stamped just before a
+      // voice command but processed after it is still the same intent.
+      const prev = lastCommandFire.get(binding.command);
+      if (prev !== undefined && Math.abs(event.t - prev) < dedupMs) return;
+      lastCommandFire.set(binding.command, event.t);
+      out.push({ command: binding.command, params: paramsFor(binding, event), binding, event });
+    }
   };
   const reset = (): void => {
     states.clear();
@@ -357,8 +395,21 @@ export function createLiveMapper(
   return Object.assign(step, { bindings: resolved, reset });
 }
 
-/** The gate settings of a binding or tuning entry, without its other fields. */
+/** The valid gate settings of a binding or tuning entry, without its other
+ *  fields: scores must be numbers in [0, 1], times finite numbers >= 0.
+ *  Anything else (a `null` from JSON, a string) is dropped, so it falls back
+ *  to the next layer instead of opening the gate. */
 function gateOf(o: GateOptions): GateOptions {
-  const { minScore, releaseScore, holdMs, cooldownMs, graceMs } = o;
-  return { minScore, releaseScore, holdMs, cooldownMs, graceMs };
+  const score = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : undefined);
+  const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const out: { -readonly [K in keyof GateOptions]: GateOptions[K] } = {};
+  const put = <K extends keyof GateOptions>(k: K, v: GateOptions[K] | undefined) => {
+    if (v !== undefined) out[k] = v;
+  };
+  put('minScore', score(o.minScore));
+  put('releaseScore', score(o.releaseScore));
+  put('holdMs', time(o.holdMs));
+  put('cooldownMs', time(o.cooldownMs));
+  put('graceMs', time(o.graceMs));
+  return out;
 }

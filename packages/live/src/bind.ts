@@ -110,7 +110,10 @@ export function bindLive(registry: Registry, options: BindLiveOptions): LiveSess
   };
   let mapper = buildMapper(options.userMap);
   let stopped = false;
-  const running = new Map<string, { stop: Stop | null; labels: readonly string[] }>();
+  // One slot per running source; `started` settles when its start does, so a
+  // restart never overlaps a start still in flight.
+  const running = new Map<string, { stop: Stop | null; labels: readonly string[]; started: Promise<void> }>();
+  let edits: Promise<void> = Promise.resolve(); // user-map edits apply one at a time
 
   const allowed = (id: string): boolean =>
     registry.list(tiers === 'all' ? { tiers: 'all' } : { tiers }).some((c) => c.id === id);
@@ -146,18 +149,21 @@ export function bindLive(registry: Registry, options: BindLiveOptions): LiveSess
     for (const d of decisions) dispatch(d);
   };
 
-  const startSource = async (name: string, source: LiveSource): Promise<void> => {
+  const startSource = (name: string, source: LiveSource): Promise<void> => {
     const labels = vocabulary(mapper.bindings, { source: name });
-    const slot = { stop: null as Stop | null, labels };
+    const slot = { stop: null as Stop | null, labels, started: Promise.resolve() };
     running.set(name, slot);
-    try {
-      const stop = await source(emit, { name, labels });
-      if (stopped || running.get(name) !== slot) stop();
-      else slot.stop = stop;
-    } catch (e) {
-      onError(e);
-      throw e;
-    }
+    slot.started = (async () => {
+      try {
+        const stop = await source(emit, { name, labels });
+        if (stopped || running.get(name) !== slot) stop();
+        else slot.stop = stop;
+      } catch (e) {
+        onError(e);
+        throw e;
+      }
+    })();
+    return slot.started;
   };
   const stopSource = (name: string): void => {
     const slot = running.get(name);
@@ -175,18 +181,27 @@ export function bindLive(registry: Registry, options: BindLiveOptions): LiveSess
     get bindings() {
       return mapper.bindings;
     },
-    async setUserMap(userMap) {
-      if (stopped) return;
-      mapper = buildMapper(userMap);
-      const restarts: Promise<void>[] = [];
-      for (const [name, source] of Object.entries(options.sources)) {
-        const now = vocabulary(mapper.bindings, { source: name });
-        const before = running.get(name)?.labels ?? [];
-        if (sameSet(now, before)) continue;
-        stopSource(name);
-        restarts.push(startSource(name, source));
-      }
-      await Promise.all(restarts);
+    setUserMap(userMap) {
+      const apply = async (): Promise<void> => {
+        if (stopped) return;
+        mapper = buildMapper(userMap);
+        const restarts: Promise<void>[] = [];
+        for (const [name, source] of Object.entries(options.sources)) {
+          const slot = running.get(name);
+          if (sameSet(vocabulary(mapper.bindings, { source: name }), slot?.labels ?? [])) continue;
+          restarts.push(
+            (async () => {
+              await slot?.started.catch(() => {}); // never two instances of one source
+              if (stopped) return;
+              stopSource(name);
+              await startSource(name, source);
+            })(),
+          );
+        }
+        await Promise.all(restarts);
+      };
+      edits = edits.catch(() => {}).then(apply);
+      return edits;
     },
     stop() {
       if (stopped) return;

@@ -29,10 +29,15 @@ export interface LiveEvent {
    *  every source of a session: the `performance.now()` domain (convert
    *  `AudioContext` or MIDI timestamps to it). Stamp the capture time, not
    *  the time the event was noticed. The gate uses only these stamps, never
-   *  the wall clock, so replays are exact; a stamp earlier than the previous
-   *  one for the same binding resets that binding's state rather than being
-   *  read as "within the window". */
+   *  the wall clock, so replays are exact. An event stamped earlier than the
+   *  newest one already seen for the same binding, label and source is late:
+   *  it is ignored, unless it carries an `id` that has not fired yet. */
   readonly t: number;
+  /** Occurrence id, for detectors that report the same occurrence more than
+   *  once (a recogniser's interim result, then its more confident final
+   *  one). The gate fires at most once per id, and a late re-report with a
+   *  better score can still fire if that occurrence never did. */
+  readonly id?: string;
   /** Numeric features that ride along (speed, loudness, pitch, …). */
   readonly values?: Readonly<Record<string, number>>;
 }
@@ -87,7 +92,7 @@ export interface GateOptions {
 export interface LiveBinding extends GateOptions {
   /** The label (or synonyms) that triggers the command. */
   readonly on: string | readonly string[];
-  /** Restrict to events from this source. Default: any source. */
+  /** Restrict to events from this source. Default (or `'*'`): any source. */
   readonly source?: string;
   /** The acture command id to dispatch. */
   readonly command: string;
@@ -102,9 +107,10 @@ export interface LiveBinding extends GateOptions {
 
 /**
  * A binding without its command, as written in a user override. Fields the
- * user leaves out (`source`, `params`, `paramsFrom`, gate settings) are
- * inherited from the developer's first binding for that command, so
- * replacing a word never drops what the command needs.
+ * user leaves out (`params`, `paramsFrom`, gate settings) are inherited from
+ * the developer's first binding for that command, and `source` when all of
+ * its developer bindings agree on one; so replacing a word never drops what
+ * the command needs. `source: '*'` means any source.
  */
 export type LiveTrigger = Omit<LiveBinding, 'command'>;
 

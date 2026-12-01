@@ -58,6 +58,7 @@ export function pushSource(options: { now?: () => number } = {}): PushSource {
         score: partial.score ?? 1,
         t: partial.t ?? now(),
         ...(partial.values ? { values: partial.values } : {}),
+        ...(partial.id !== undefined ? { id: partial.id } : {}),
       };
       for (const emit of [...sinks]) emit(event);
     },

@@ -40,11 +40,11 @@ Bindings are data:
 const bindings = [
   { on: ['next', 'skip'], command: 'player.next' },
   { on: 'open_palm', source: 'hand', command: 'player.pause', minScore: 0.8, releaseScore: 0.6, holdMs: 300, graceMs: 500 },
-  { on: 'louder', source: 'voice', command: 'player.volumeUp', paramsFrom: { level: 'loudness' } },
+  { on: 'clap', source: 'onsets', command: 'player.volumeUp', paramsFrom: { level: 'loudness' } },  // your onset detector pushes values.loudness
 ];
 ```
 
-Sources are named by their key in `sources`; a binding with `source` listens to that source only, and each source is told only the labels it can trigger. `paramsFrom` reads `event.values` (or `$score`, `$t`, `$label`, `$source`) once, when the binding fires.
+Detectors that report the same occurrence twice (an interim, then a more confident final result) give both the same `id`; the gate fires at most once per id. Sources are named by their key in `sources`; a binding with `source` listens to that source only, and each source is told only the labels it can trigger. `paramsFrom` reads `event.values` (or `$score`, `$t`, `$label`, `$source`) once, when the binding fires.
 
 ## Any detector you already have: `pushSource`
 

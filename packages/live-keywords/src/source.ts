@@ -51,13 +51,16 @@ export function keywordSource(options: KeywordSourceOptions = {}): LiveSource {
       onStatus('starting');
       starting = engine({
         keywords,
-        onDetection: (d) => emit({ source: info.name, label: d.label, score: d.score, t: d.t }),
+        onDetection: (d) =>
+          emit({ source: info.name, label: d.label, score: d.score, t: d.t, ...(d.id !== undefined ? { id: d.id } : {}) }),
         onError: (e) => onStatus('error', e),
       }).then(
         (stop) => {
           starting = null;
           if (gen !== generation) {
             stop();
+            // Paused while starting; if the page is visible again, listen.
+            if (!disposed && doc?.visibilityState !== 'hidden') void start().catch(() => {});
             return;
           }
           stopEngine = stop;

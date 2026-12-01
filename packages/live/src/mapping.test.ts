@@ -278,6 +278,54 @@ describe('review regressions', () => {
   });
 });
 
+describe('verification regressions', () => {
+  it('an occurrence id fires once; a late unfired re-report with a passing score fires', () => {
+    const m = createLiveMapper([{ on: 'next', command: 'n', minScore: 0.85 }]);
+    const e = (t: number, score: number, id: string): LiveEvent => ({ source: 'voice', label: 'next', score, t, id });
+    expect(fired(m, [e(0, 0.7, 'a'), e(1200, 0.7, 'b'), e(0, 0.92, 'a'), e(1200, 0.92, 'b'), e(0, 0.95, 'a')]))
+      .toEqual(['n@0', 'n@1200']);
+  });
+
+  it('a late event without an id is ignored', () => {
+    const m = createLiveMapper([{ on: 'next', command: 'n' }]);
+    expect(fired(m, [ev('next', 2000), ev('next', 100)])).toEqual(['n@2000']);
+  });
+
+  it('cross-source dedup is symmetric (a gesture stamped just before, processed after)', () => {
+    const m = createLiveMapper([
+      { on: 'next', source: 'voice', command: 'n' },
+      { on: 'swipe', source: 'hand', command: 'n' },
+    ]);
+    expect(fired(m, [ev('next', 1000), ev('swipe', 990, 1, 'hand')])).toEqual(['n@1000']);
+  });
+
+  it('null or out-of-range gate settings from JSON are dropped, not obeyed', () => {
+    const { map, problems } = sanitizeUserMap({ version: 1, tuning: [{ label: 'pause', minScore: null, cooldownMs: -5 }] });
+    expect(map.tuning).toEqual([{ label: 'pause' }]);
+    expect(problems).toHaveLength(1);
+    const m = createLiveMapper([{ on: 'pause', command: 'p', minScore: null as unknown as number }], { userMap: map });
+    expect(fired(m, [ev('pause', 0, 0.05)])).toEqual([]);
+  });
+
+  it('a user trigger inherits source only when the developer bindings agree; "*" means any', () => {
+    const dev: LiveBinding[] = [
+      { on: 'next', source: 'voice', command: 'n' },
+      { on: 'swipe', source: 'hand', command: 'n' },
+      { on: 'stop', source: 'voice', command: 'p' },
+    ];
+    const out = resolveBindings(dev, {
+      version: 1,
+      overrides: {
+        n: { kind: 'add', triggers: [{ on: 'wave' }] },
+        p: { kind: 'replace', triggers: [{ on: 'halt' }, { on: 'fist', source: '*' }] },
+      },
+    });
+    expect(out.find((b) => b.on === 'wave')?.source).toBeUndefined();
+    expect(out.find((b) => b.on === 'halt')?.source).toBe('voice');
+    expect(out.find((b) => b.on === 'fist')?.source).toBeUndefined();
+  });
+});
+
 describe('replay', () => {
   it('the same trace gives the same decisions (event time only, no wall clock)', () => {
     const trace = [ev('next', 0), ev('next', 100), ev('pause', 2000), ev('play', 5000)];

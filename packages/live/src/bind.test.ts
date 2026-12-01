@@ -221,4 +221,29 @@ describe('bindLive', () => {
     await flush();
     expect(log).toEqual(['player.next']);
   });
+
+  it('setUserMap during a pending start never runs two instances of a source', async () => {
+    const { registry } = player();
+    let live = 0;
+    let peak = 0;
+    const release: Array<() => void> = [];
+    const slow: LiveSource = () =>
+      new Promise((resolve) => {
+        release.push(() => {
+          live += 1;
+          peak = Math.max(peak, live);
+          resolve(() => (live -= 1));
+        });
+      });
+    const session = bindLive(registry, { sources: { voice: slow }, bindings: [{ on: 'play', command: 'player.play' }] });
+    const edit1 = session.setUserMap({ version: 1, overrides: { 'player.play': { kind: 'replace', triggers: [{ on: 'go' }] } } });
+    const edit2 = session.setUserMap({ version: 1, overrides: { 'player.play': { kind: 'replace', triggers: [{ on: 'run' }] } } });
+    for (let k = 0; k < 3; k++) {
+      await new Promise((r) => setTimeout(r, 0));
+      release.shift()?.();
+    }
+    await Promise.all([session.ready, edit1, edit2]);
+    expect(peak).toBe(1);
+    expect(live).toBe(1);
+  });
 });

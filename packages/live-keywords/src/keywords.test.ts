@@ -183,6 +183,63 @@ describe('webSpeechEngine', () => {
     ).rejects.toThrow(/not-allowed/);
   });
 
+  it('silence (no-speech) restarts at once, without backoff', async () => {
+    const { Ctor, instances } = fakeRecognition();
+    const delays: number[] = [];
+    await webSpeechEngine({ recognition: Ctor, schedule: (_fn, ms) => delays.push(ms) })({
+      keywords: ['play'],
+      onDetection: () => {},
+    });
+    const rec = instances[0]!;
+    for (let k = 0; k < 5; k++) {
+      rec.onerror?.({ error: 'no-speech' });
+      rec.end();
+    }
+    expect(delays).toEqual([]);
+    expect(rec.starts).toBe(6);
+  });
+
+  it('two occurrences in one result, interim then final, dispatch twice (not four times)', async () => {
+    const log: string[] = [];
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'player.next', title: 'next', execute: () => (log.push('next'), ok(null)) }));
+    const { Ctor, instances } = fakeRecognition();
+    let clock = 0;
+    await bindLive(registry, {
+      sources: { voice: keywordSource({ engine: webSpeechEngine({ recognition: Ctor, now: () => clock }), pauseWhenHidden: false }) },
+      bindings: [{ on: 'next', command: 'player.next' }],
+    }).ready;
+    const rec = instances[0]!;
+    rec.say(0, 'next');
+    clock = 1200;
+    rec.say(0, 'next next');
+    clock = 1600;
+    rec.say(0, 'next next', true, 0.92);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(log).toEqual(['next', 'next']);
+  });
+
+  it('a word tuned above the interim score fires on the final result, once', async () => {
+    const log: string[] = [];
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'player.pause', title: 'pause', execute: () => (log.push('pause'), ok(null)) }));
+    const { Ctor, instances } = fakeRecognition();
+    let clock = 0;
+    await bindLive(registry, {
+      sources: { voice: keywordSource({ engine: webSpeechEngine({ recognition: Ctor, now: () => clock }), pauseWhenHidden: false }) },
+      bindings: [{ on: 'pause', command: 'player.pause' }],
+      userMap: { version: 1, tuning: [{ label: 'pause', minScore: 0.85 }] },
+    }).ready;
+    const rec = instances[0]!;
+    rec.say(0, 'pause'); // interim 0.7: below the user's threshold
+    clock = 300;
+    rec.say(1, 'play'); // something else in between
+    clock = 900;
+    rec.say(0, 'pause', true, 0.93);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(log).toEqual(['pause']);
+  });
+
   it('fatal errors stop the restart loop and are reported', async () => {
     const { Ctor, instances } = fakeRecognition();
     const onError = vi.fn();
@@ -283,8 +340,12 @@ describe('keywordSource + transportBindings + bindLive', () => {
       flip('visible'); // shares the in-flight start rather than starting a second
       resolvers.shift()!();
       const stop = await pending;
-      expect(resolvers).toHaveLength(0);
-      expect(live).toBe(0); // resolved under an old generation: stopped itself
+      expect(live).toBe(0); // resolved under an old generation: stopped itself...
+      expect(resolvers).toHaveLength(1); // ...and, the page being visible, started again
+      resolvers.shift()!();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(live).toBe(1);
+      expect(statuses.at(-1)).toBe('listening');
       flip('hidden');
       flip('visible');
       resolvers.shift()!();
