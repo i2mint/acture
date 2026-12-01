@@ -1,6 +1,6 @@
 {
   "name": "acture-live",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "acture live-input adapter: route detections from any live stream (spoken keywords, gestures, MIDI) to registry commands through a JSON mapping, a user override layer and a stabilising gate (threshold, hysteresis, dwell, cooldown).",
   "license": "Apache-2.0",
   "author": "Thor Whalen",
