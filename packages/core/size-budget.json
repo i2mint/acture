@@ -13,6 +13,19 @@
       "noImports": true
     },
     {
+      "entry": "acture/lite",
+      "imports": [
+        "createRegistry",
+        "defineCommand",
+        "ok",
+        "err",
+        "jsonParams",
+        "toolDefs"
+      ],
+      "maxBytes": 4900,
+      "noImports": true
+    },
+    {
       "entry": "acture",
       "imports": [
         "createRegistry",

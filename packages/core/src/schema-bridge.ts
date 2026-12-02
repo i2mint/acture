@@ -62,6 +62,9 @@ export function toJsonSchema(
   let inputSchema: Record<string, unknown>;
   if (record.params === undefined) {
     inputSchema = { ...EMPTY_OBJECT_SCHEMA };
+  } else if (record.params.jsonSchema !== undefined) {
+    // Stated by the author (`jsonParams`): used as it is, never converted.
+    inputSchema = { ...record.params.jsonSchema };
   } else {
     inputSchema = converter(record.params);
     // Strip the JSON Schema `$schema` declaration; MCP / OpenAI / Anthropic

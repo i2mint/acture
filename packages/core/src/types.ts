@@ -62,6 +62,10 @@ export type Result<R> =
  * need a Zod schema and narrow at that point, with an error saying so.
  */
 export interface ParamSchema<P> {
+  /** The JSON Schema this schema stands for, stated rather than converted.
+   *  Every projection (`toJsonSchema`, `toolDefs`, the MCP and AI adapters)
+   *  uses it as it is. Set by `jsonParams`, for pages without Zod. */
+  readonly jsonSchema?: Record<string, unknown>;
   safeParse(
     input: unknown,
   ):
