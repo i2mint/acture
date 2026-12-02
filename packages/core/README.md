@@ -158,6 +158,19 @@ It leaves out the two things that make up most of the full entry's size:
 
 `acture/lite` loads no Zod at runtime: `dispatch` calls the `params` object's own `safeParse`, so a hand-written `{ safeParse }` guard works. `params` is typed structurally (anything with a `safeParse` returning `{ success, data }` or `{ success, error: { issues } }`), so a hand-written guard type-checks with no cast and no Zod types. The schema bridge (`toJsonSchema`) and the full entry's `defineCommand` checks need a Zod schema. The full entry imports Zod at runtime. Budgets per entry live in `size-budget.json` and are checked in CI by `pnpm --filter acture size`; the lite budget also fails if its bundle keeps any import (Zod included).
 
+**Commands as tools, without Zod.** A lite page states each command's params as JSON Schema with `jsonParams`, and `toolDefs(registry)` hands the commands to an agent as `{ name, description, inputSchema }`, named by `commandIdToToolName` (map a name back with `buildToolNameToIdMap`). `jsonParams` checks arguments at dispatch shallowly (an object, required keys, each top-level property's `type` and `enum`); pass `check` for more, or `check: () => []` for none. The stated schema is honoured by every projection, `toJsonSchema` included, so the same record serves the MCP server and the AI adapters unchanged. About 4.8 kB minified (2.3 kB gzip) with `createRegistry, defineCommand, ok, err, jsonParams, toolDefs`.
+
+```ts
+import { createRegistry, defineCommand, jsonParams, ok, toolDefs } from 'acture/lite';
+
+registry.register(defineCommand({
+  id: 'board.show', title: 'Show cards', description: 'Show cards on the board.',
+  params: jsonParams({ type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, required: ['items'] }),
+  execute: ({ items }) => ok(show(items)),
+}));
+toolDefs(registry); // [{ name: 'board_show', description: 'Show cards on the board.', inputSchema: {...} }]
+```
+
 ### `acture/selection`: bulk actions on a selection
 
 A **selection action** (bulk action) applies one action to a selection: explicit ids, or a query with exceptions ("all 340 matching, except these 3"). `acture/selection` gives it a per-item gate whose refusals show before the click, one Undo for the whole operation (compare-and-set per item: an item changed since is reported as a conflict, not overwritten; still offered for the part done when some items fail, with `retry()` for the rest), and the rule for asking first: a bulk action confirms, with the count, unless one Undo takes it all back in place; it always confirms when a query now matches a different number than the person saw (or that cannot be counted), or, given `shown`, when some targets are not shown.

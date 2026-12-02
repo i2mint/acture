@@ -15,6 +15,9 @@
  *   the full entry's `validateCommand` over the same records in a test or
  *   a dev build to keep the checks without shipping them.
  *
+ * - **Zod.** A command states its params as JSON Schema with `jsonParams`,
+ *   and `toolDefs(registry)` hands the commands to an agent as tools.
+ *
  * Records written for this entry register unchanged in the full registry,
  * so a page upgrades by swapping the import. Size is held by
  * `scripts/size-budget.mjs` (budgets in `size-budget.json`).
@@ -31,6 +34,9 @@ import { RegistrationError } from './errors.js';
 
 export { DuplicateCommandError, RegistrationError } from './errors.js';
 export { ok, err, isOk, isErr } from './result.js';
+export { jsonParams, shallowCheck, toolDefs, toolDef } from './tool-defs.js';
+export type { ToolDef, ToolDefsOptions, ParamIssue } from './tool-defs.js';
+export { commandIdToToolName, buildToolNameToIdMap } from './tool-name.js';
 export type {
   CommandsChangedReason,
   CommandsChangedEvent,
