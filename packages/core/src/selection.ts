@@ -270,16 +270,28 @@ export interface PolicyInput {
 /** `null`: act at once (and offer Undo when there is one). Otherwise ask this first. */
 export type ConfirmPolicy = (input: PolicyInput) => Confirmation | null;
 
+export interface ConfirmPolicyOptions {
+  /** What cannot be taken back (`reversal: 'none'`) on more than this many items asks the person
+   *  to type the count first (undo-toast's `timing.confirmTypeAbove`). Default 10. */
+  readonly typeToConfirmAbove?: number;
+}
+
 /**
- * The fleet's rule. A bulk action asks for confirmation, with the count, unless one Undo takes
- * the whole operation back in place (`compensating` or `deferred`, and an Undo can be offered);
- * `manual` asks above one item; `none` always asks.
+ * The fleet's rule, with its numbers as options. A bulk action asks for confirmation, with the
+ * count, unless one Undo takes the whole operation back in place (`compensating` or `deferred`, and
+ * an Undo can be offered); `manual` asks above one item; `none` always asks, and above
+ * `typeToConfirmAbove` items asks for the count to be typed.
  */
-export const defaultConfirmPolicy: ConfirmPolicy = ({ reversal, count, verb, undoAvailable }) => {
-  const reversible = reversal === 'deferred' || reversal === 'compensating';
-  const asks = reversal === 'none' || (count > 1 && !(reversible && undoAvailable));
-  return asks ? { question: `${verb}?`, confirmLabel: verb, typeToConfirm: false } : null;
-};
+export function createConfirmPolicy({ typeToConfirmAbove = 10 }: ConfirmPolicyOptions = {}): ConfirmPolicy {
+  return ({ reversal, count, verb, undoAvailable }) => {
+    const reversible = reversal === 'deferred' || reversal === 'compensating';
+    const asks = reversal === 'none' || (count > 1 && !(reversible && undoAvailable));
+    return asks ? { question: `${verb}?`, confirmLabel: verb, typeToConfirm: reversal === 'none' && count > typeToConfirmAbove } : null;
+  };
+}
+
+/** {@link createConfirmPolicy} with its defaults. */
+export const defaultConfirmPolicy: ConfirmPolicy = createConfirmPolicy();
 
 /* ── planSelection ─────────────────────────────────────────────────────── */
 
@@ -683,8 +695,12 @@ export interface SelectionCommandSeams<T, Q = SelectionQuery> extends SelectionS
   /** The current selection (what the commands act on when no `selection` param is passed). */
   readonly current: () => Selection<Q>;
   /** Ask the person directly (a dialog) instead of returning `needs_confirmation`. When set, a
-   *  `confirmed` token is not needed and not accepted as a substitute for the dialog. */
-  readonly confirm?: (confirmation: Confirmation & { count: number }) => Promise<boolean>;
+   *  `confirmed` token is not needed and not accepted as a substitute for the dialog. It gets the
+   *  `targets` (the items that will be acted on), so a dialog can name them ("a, b and 3 more"),
+   *  also when an AI passed the selection. While it is open the lock is held: a second selection
+   *  action, from a button or an AI, answers `busy` instead of replacing the question: so the
+   *  promise must always settle (a dismissed dialog answers `false`). */
+  readonly confirm?: (confirmation: Confirmation & { count: number; targets: readonly T[] }) => Promise<boolean>;
   /** Validates a query passed as a parameter (default: any object). */
   readonly querySchema?: z.ZodType;
   /** The command category (default `selection`). */
@@ -795,15 +811,35 @@ export function createSelectionCommands<T, Q = SelectionQuery>(
         };
 
         if (ask) {
-          // The person is asked outside the lock; the run checks under it that nothing changed.
-          const plan = await planSelection(action, own, chosen, planSeams);
-          const answer = gate(plan);
-          if (answer !== 'ask' && answer !== null) return answer;
-          if (answer === 'ask') {
-            const confirmation = plan.confirm ?? { question: `${action.verb(plan.targets.length, own)}?`, confirmLabel: action.verb(plan.targets.length, own) };
-            if (!(await ask({ ...confirmation, count: plan.targets.length }))) return err(SELECTION_ERRORS.declined, 'The person said no.');
+          // The lock is held from the plan through the answer: no second question can replace this
+          // one under the person's eyes. The run inside checks that nothing changed since the plan.
+          const unlocked: SelectionSeams<T, Q> = (({ lock: _lock, afterRun: _after, ...rest }) => rest)(planSeams);
+          let early: Result<SelectionCommandValue> | null = null;
+          const outcome = await lock.run(async () => {
+            const plan = await planSelection(action, own, chosen, unlocked);
+            const answer = gate(plan);
+            if (answer !== 'ask' && answer !== null) {
+              early = answer;
+              return null;
+            }
+            if (answer === 'ask') {
+              const confirmation = plan.confirm ?? { question: `${action.verb(plan.targets.length, own)}?`, confirmLabel: action.verb(plan.targets.length, own) };
+              if (!(await ask({ ...confirmation, count: plan.targets.length, targets: plan.targets }))) {
+                early = err(SELECTION_ERRORS.declined, 'The person said no.');
+                return null;
+              }
+            }
+            return plan.go();
+          });
+          if (early) return early;
+          if (outcome && outcome.status === 'done' && outcome.done.length && seams.afterRun) {
+            try {
+              await seams.afterRun(outcome, chosen);
+            } catch (e) {
+              (outcome.warnings as string[]).push(`After the action: ${messageOf(e)}`);
+            }
           }
-          return value(await plan.go());
+          return value(outcome);
         }
         // No dialog: plan and run in one step under the lock (one resolve, nothing in between).
         let early: Result<SelectionCommandValue> | null = null;
