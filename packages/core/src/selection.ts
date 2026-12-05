@@ -115,6 +115,9 @@ export interface RunOutcome<T> {
   readonly warnings?: readonly string[];
 }
 
+/** See {@link SelectionAction.scope}. */
+export type SelectionScope = 'each' | 'set' | 'one';
+
 export interface SelectionAction<T, P = void> {
   /** The command id (`app.domain.action` pattern, e.g. `library.selection.moveToTrash`). */
   readonly id: string;
@@ -128,6 +131,12 @@ export interface SelectionAction<T, P = void> {
   reversalOf?(item: T, params: P): Reversal;
   /** Opaque context for the host's policy (an undo-toast preset name or `ActionContext`). */
   readonly policyContext?: unknown;
+  /** What the action means for several items. `each`: applied to every selected item (lift a
+   *  per-item action with {@link liftToSelection}). `set`: the selection is one argument (add to a
+   *  playlist, merge). `one`: means nothing for several (open, rename): offered only when exactly
+   *  one item is selected. Without it the action has no decided batch form: see
+   *  {@link missingBatchForms}. */
+  readonly scope?: SelectionScope;
   /** The verb with the count, for buttons and confirmations: "Move 3 songs to Trash". */
   verb(count: number, params: P): string;
   /** Past tense, object first, for the undo offer: "3 songs moved to Trash". */
@@ -149,6 +158,62 @@ export interface ItemAction<T, P = void> extends Omit<SelectionAction<T, P>, 'ru
   /** Do it to one item. Return its undo (compare-and-set), or `null` when this item cannot be
    *  taken back. Throwing marks the item failed; the others go on. */
   runItem(item: T, params: P): Promise<ItemUndo | null> | ItemUndo | null;
+}
+
+/* ── scope: one action list, every surface ─────────────────────────────── */
+
+/**
+ * The actions nobody has decided a batch form for (no `scope`). Run it in a test or a lint, so a
+ * single-item action added to a row menu cannot be forgotten in the selection bar.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function missingBatchForms<A extends SelectionAction<any, any>>(actions: readonly A[]): A[] {
+  return actions.filter((a) => a.scope === undefined);
+}
+
+/** One action as the selection bar or a row menu shows it. */
+export interface OfferedAction<T, P = void> {
+  readonly action: SelectionAction<T, P>;
+  readonly scope: SelectionScope | undefined;
+  /** How many of the items it applies to ("12 of 15"). */
+  readonly applicable: number;
+  readonly total: number;
+  readonly enabled: boolean;
+  /** Why it is disabled: the refusals' reasons, or "nothing is selected". */
+  readonly reason?: string;
+}
+
+/**
+ * What to offer for these items from one action list: the row menu (pass the one item) and the
+ * selection bar (pass the selection) come from the same call. A `one` action is left out when there
+ * are two or more items; an action that applies to none is offered disabled, with the reason. An
+ * action without a `scope` is offered as `each` would be; list those with {@link missingBatchForms}.
+ */
+export function actionsFor<T>(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  actions: readonly SelectionAction<T, any>[],
+  items: readonly T[],
+  /** The params each action's `appliesTo` sees, by action id. Usually none yet when a menu is drawn (which tag?): then `appliesTo` runs without. */
+  paramsById: Readonly<Record<string, unknown>> = {},
+): OfferedAction<T, any>[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const out: OfferedAction<T, any>[] = [];
+  for (const action of actions) {
+    if (action.scope === 'one' && items.length !== 1) continue;
+    const why: string[] = [];
+    let applicable = 0;
+    for (const item of items) {
+      const verdict = action.appliesTo ? action.appliesTo(item, paramsById[action.id]) : true;
+      if (verdict === true) applicable++;
+      else why.push(typeof verdict === 'string' ? verdict : 'does not apply');
+    }
+    const enabled = applicable > 0;
+    out.push({
+      action, scope: action.scope, applicable, total: items.length, enabled,
+      ...(enabled ? {} : { reason: why.length ? [...new Set(why)].join('; ') : 'nothing is selected' }),
+    });
+  }
+  return out;
 }
 
 /* ── liftToSelection ───────────────────────────────────────────────────── */
@@ -505,7 +570,7 @@ function runGuarded<T, P, Q>(
   });
 }
 
-type Prepared<T> = Omit<SelectionPlan<T>, 'go'>;
+type Prepared<T> = Omit<SelectionPlan<T>, 'go'> & { readonly tooMany?: boolean };
 
 /** Resolve, gate, decide whether to ask, and fingerprint: everything but running. */
 async function prepare<T, P, Q>(
@@ -531,6 +596,12 @@ async function prepare<T, P, Q>(
     const verdict = action.appliesTo ? action.appliesTo(item, params) : true;
     if (verdict === true) targets.push(item);
     else refused.push({ item, why: typeof verdict === 'string' ? verdict : 'does not apply' });
+  }
+
+  // A `one` action named for several items acts on none of them: every caller gets this, not only the commands.
+  const tooMany = action.scope === 'one' && targets.length + refused.length > 1;
+  if (tooMany) {
+    for (const item of targets.splice(0)) refused.push({ item, why: 'works on one item at a time' });
   }
 
   const visible = shown ? new Set(shown()) : null;
@@ -568,7 +639,7 @@ async function prepare<T, P, Q>(
   }
   // What the person agrees to: these targets, this weakness, these hidden ones, these params.
   const token = fingerprint(stableJson([action.id, reversal, hiddenKeys, targets.map(key).sort(), stableJson(params)]));
-  return { targets, refused, hidden, hiddenKeys, reversal, confirm, token };
+  return { targets, refused, hidden, hiddenKeys, reversal, confirm, token, ...(tooMany ? { tooMany } : {}) };
 }
 
 /** Each part of an Undo runs once; two calls at once share one run; one that threw can retry. */
@@ -663,6 +734,7 @@ export const SELECTION_ERRORS = {
   declined: 'declined',
   needsPerson: 'needs_person',
   changed: 'selection_changed',
+  onlyOne: 'only_one',
 } as const;
 
 const RESERVED = ['selection', 'confirmed'] as const;
@@ -760,6 +832,7 @@ export function createSelectionCommands<T, Q = SelectionQuery>(
 
         /** What to answer before running, or null to run. */
         const gate = (plan: Prepared<T>): Result<SelectionCommandValue> | 'ask' | null => {
+          if (plan.tooMany) return err(SELECTION_ERRORS.onlyOne, `${action.title} works on one item; ${plan.refused.length} are selected.`);
           if (!plan.targets.length) {
             if (!plan.refused.length) return err(SELECTION_ERRORS.emptySelection, 'Nothing is selected.');
             const why = [...new Set(plan.refused.map((r) => r.why))].join('; ');
