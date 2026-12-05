@@ -175,6 +175,8 @@ toolDefs(registry); // [{ name: 'board_show', description: 'Show cards on the bo
 
 A **selection action** (bulk action) applies one action to a selection: explicit ids, or a query with exceptions ("all 340 matching, except these 3"). `acture/selection` gives it a per-item gate whose refusals show before the click, one Undo for the whole operation (compare-and-set per item: an item changed since is reported as a conflict, not overwritten; still offered for the part done when some items fail, with `retry()` for the rest), and the rule for asking first: a bulk action confirms, with the count, unless one Undo takes it all back in place; it always confirms when a query now matches a different number than the person saw (or that cannot be counted), or, given `shown`, when some targets are not shown.
 
+Each action declares a `scope`: `each` (applied to every selected item), `set` (the selection is one argument: add to a playlist, merge) or `one` (open, rename: offered only for exactly one item; its command answers `only_one`). `actionsFor(actions, items, params)` derives the row menu (pass the one item) and the selection bar (pass the selection) from the same list, with "12 of 15" counts and a disabled-with-reason state at 0, and `missingBatchForms(actions)` lists the actions with no scope, for a test that fails when a single-item action was added and its batch form never decided.
+
 ```ts
 import { createSelectionCommands, liftToSelection, sameSelection } from 'acture/selection';
 import { offerUndo } from 'undo-toast';

@@ -8,6 +8,8 @@ import {
   sameSelection,
   defaultConfirmPolicy,
   createConfirmPolicy,
+  missingBatchForms,
+  actionsFor,
   liftToSelection,
   planSelection,
   type Selection,
@@ -680,5 +682,48 @@ describe('a failed undo', () => {
     await expect(undo()).rejects.toThrow(/1 of 1/);
     itemOk = true;
     expect(await undo()).toEqual({ restored: 1, conflicts: 0 });
+  });
+});
+
+describe('scope: one action list for the row, the bar and the commands', () => {
+  const rows = songs();
+  const mk = (id: string, scope?: SelectionAction<Song>['scope'], extra: Partial<SelectionAction<Song>> = {}): SelectionAction<Song> =>
+    ({ id, title: id, reversal: 'compensating', verb: (n) => `${id} ${n}`, done: (n) => `${id} ${n}`, run: (targets) => ({ done: [...targets] }), scope, ...extra });
+  const list = [
+    mk('tag', 'each', { appliesTo: (s) => s.owner === 'me' || 'not yours' }),
+    mk('merge', 'set'),
+    mk('rename', 'one'),
+    mk('legacy'),
+  ];
+
+  it('missingBatchForms lists the actions with no scope', () => {
+    expect(missingBatchForms(list).map((a) => a.id)).toEqual(['legacy']);
+    expect(missingBatchForms(list.slice(0, 3))).toEqual([]);
+  });
+
+  it('a one action is offered for exactly one item and left out for several; the row menu is the same call', () => {
+    expect(actionsFor(list, [rows[0]!], undefined as never).map((o) => o.action.id)).toEqual(['tag', 'merge', 'rename', 'legacy']);
+    expect(actionsFor(list, rows.slice(0, 3), undefined as never).map((o) => o.action.id)).toEqual(['tag', 'merge', 'legacy']);
+    expect(actionsFor(list, [], undefined as never).map((o) => o.action.id)).toEqual(['tag', 'merge', 'legacy']);
+  });
+
+  it('counts what applies ("2 of 3") and disables with the reason at zero', () => {
+    const three = actionsFor(list, rows.slice(0, 3), undefined as never).find((o) => o.action.id === 'tag')!;
+    expect([three.applicable, three.total, three.enabled]).toEqual([2, 3, true]);
+    const none = actionsFor(list, [rows[2]!], undefined as never).find((o) => o.action.id === 'tag')!;
+    expect([none.enabled, none.reason]).toEqual([false, 'not yours']);
+    expect(actionsFor(list, [], undefined as never).find((o) => o.action.id === 'tag')!.reason).toBe('nothing is selected');
+  });
+
+  it('the command of a one action refuses several items (only_one), and runs on one', async () => {
+    const lib = library();
+    const registry = createRegistry();
+    for (const c of createSelectionCommands<Song, { owner?: string }>([mk('library.selection.rename', 'one')], { resolve: lib.resolve, current: () => ({ kind: 'ids', ids: ['a', 'b'] }) })) registry.register(c);
+    const two = await registry.dispatch('library.selection.rename', {}).catch((e) => e);
+    const reg2 = createRegistry();
+    for (const c of createSelectionCommands<Song, { owner?: string }>([mk('library.selection.rename', 'one')], { resolve: lib.resolve, current: () => ({ kind: 'ids', ids: ['a'] }) })) reg2.register(c);
+    const one = await reg2.dispatch('library.selection.rename', {});
+    expect([two.ok, two.error?.code]).toEqual([false, 'only_one']);
+    expect(one.ok).toBe(true);
   });
 });

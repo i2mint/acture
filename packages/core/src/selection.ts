@@ -115,6 +115,9 @@ export interface RunOutcome<T> {
   readonly warnings?: readonly string[];
 }
 
+/** See {@link SelectionAction.scope}. */
+export type SelectionScope = 'each' | 'set' | 'one';
+
 export interface SelectionAction<T, P = void> {
   /** The command id (`app.domain.action` pattern, e.g. `library.selection.moveToTrash`). */
   readonly id: string;
@@ -128,6 +131,12 @@ export interface SelectionAction<T, P = void> {
   reversalOf?(item: T, params: P): Reversal;
   /** Opaque context for the host's policy (an undo-toast preset name or `ActionContext`). */
   readonly policyContext?: unknown;
+  /** What the action means for several items. `each`: applied to every selected item (lift a
+   *  per-item action with {@link liftToSelection}). `set`: the selection is one argument (add to a
+   *  playlist, merge). `one`: means nothing for several (open, rename): offered only when exactly
+   *  one item is selected. Without it the action has no decided batch form: see
+   *  {@link missingBatchForms}. */
+  readonly scope?: SelectionScope;
   /** The verb with the count, for buttons and confirmations: "Move 3 songs to Trash". */
   verb(count: number, params: P): string;
   /** Past tense, object first, for the undo offer: "3 songs moved to Trash". */
@@ -149,6 +158,58 @@ export interface ItemAction<T, P = void> extends Omit<SelectionAction<T, P>, 'ru
   /** Do it to one item. Return its undo (compare-and-set), or `null` when this item cannot be
    *  taken back. Throwing marks the item failed; the others go on. */
   runItem(item: T, params: P): Promise<ItemUndo | null> | ItemUndo | null;
+}
+
+/* ── scope: one action list, every surface ─────────────────────────────── */
+
+/**
+ * The actions nobody has decided a batch form for (no `scope`). Run it in a test or a lint, so a
+ * single-item action added to a row menu cannot be forgotten in the selection bar.
+ */
+export function missingBatchForms<T, P>(actions: readonly SelectionAction<T, P>[]): SelectionAction<T, P>[] {
+  return actions.filter((a) => a.scope === undefined);
+}
+
+/** One action as the selection bar or a row menu shows it. */
+export interface OfferedAction<T, P = void> {
+  readonly action: SelectionAction<T, P>;
+  readonly scope: SelectionScope | undefined;
+  /** How many of the items it applies to ("12 of 15"). */
+  readonly applicable: number;
+  readonly total: number;
+  readonly enabled: boolean;
+  /** Why it is disabled (the refusals' reasons, or "applies to none"). */
+  readonly reason?: string;
+}
+
+/**
+ * What to offer for these items from one action list: the row menu (pass the one item) and the
+ * selection bar (pass the selection) come from the same call. A `one` action is left out when there
+ * are two or more items; an action that applies to none is offered disabled, with the reason. An
+ * action without a `scope` is offered as `each` would be; list those with {@link missingBatchForms}.
+ */
+export function actionsFor<T, P>(
+  actions: readonly SelectionAction<T, P>[],
+  items: readonly T[],
+  params: P,
+): OfferedAction<T, P>[] {
+  const out: OfferedAction<T, P>[] = [];
+  for (const action of actions) {
+    if (action.scope === 'one' && items.length !== 1) continue;
+    const why: string[] = [];
+    let applicable = 0;
+    for (const item of items) {
+      const verdict = action.appliesTo ? action.appliesTo(item, params) : true;
+      if (verdict === true) applicable++;
+      else why.push(typeof verdict === 'string' ? verdict : 'does not apply');
+    }
+    const enabled = applicable > 0;
+    out.push({
+      action, scope: action.scope, applicable, total: items.length, enabled,
+      ...(enabled ? {} : { reason: why.length ? [...new Set(why)].join('; ') : 'nothing is selected' }),
+    });
+  }
+  return out;
 }
 
 /* ── liftToSelection ───────────────────────────────────────────────────── */
@@ -663,6 +724,7 @@ export const SELECTION_ERRORS = {
   declined: 'declined',
   needsPerson: 'needs_person',
   changed: 'selection_changed',
+  onlyOne: 'only_one',
 } as const;
 
 const RESERVED = ['selection', 'confirmed'] as const;
@@ -764,6 +826,9 @@ export function createSelectionCommands<T, Q = SelectionQuery>(
             if (!plan.refused.length) return err(SELECTION_ERRORS.emptySelection, 'Nothing is selected.');
             const why = [...new Set(plan.refused.map((r) => r.why))].join('; ');
             return err(SELECTION_ERRORS.nothingApplies, `It applies to none of the ${plan.refused.length} selected (${why}).`);
+          }
+          if (action.scope === 'one' && plan.targets.length + plan.refused.length > 1) {
+            return err(SELECTION_ERRORS.onlyOne, `${action.title} works on one item; ${plan.targets.length + plan.refused.length} are selected.`);
           }
           const verb = action.verb(plan.targets.length, own);
           // A selection from a parameter the person may not have seen: a query that does not say
