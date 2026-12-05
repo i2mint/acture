@@ -7,6 +7,7 @@ import {
   createSelectionLock,
   sameSelection,
   defaultConfirmPolicy,
+  createConfirmPolicy,
   liftToSelection,
   planSelection,
   type Selection,
@@ -264,6 +265,15 @@ describe('when to ask first', () => {
     expect(policyOf('none', 1)?.question).toBe('Do 1?');
   });
 
+  it('typeToConfirmAbove: what cannot be undone, on more than 10 items by default, asks for the count to be typed', () => {
+    expect(policyOf('none', 10)?.typeToConfirm).toBe(false);
+    expect(policyOf('none', 11)?.typeToConfirm).toBe(true);
+    expect(policyOf('manual', 50)?.typeToConfirm).toBe(false); // recoverable by hand: asks, but no typing
+    const policy = createConfirmPolicy({ typeToConfirmAbove: 2 });
+    const at = (count: number) => policy({ actionId: 'x', reversal: 'none', count, verb: 'Do', undoAvailable: true, hidden: 0, params: {} });
+    expect([at(2)?.typeToConfirm, at(3)?.typeToConfirm]).toEqual([false, true]);
+  });
+
   it('an item weaker than the action (reversalOf) makes the whole plan ask', async () => {
     const { resolve } = library();
     const action: SelectionAction<Song> = { ...trash(), reversalOf: (s) => (s.id === 'b' ? 'none' : 'compensating') };
@@ -393,6 +403,47 @@ describe('createSelectionCommands', () => {
     confirm.mockResolvedValueOnce(true);
     expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'x' }))).toBe('ok');
     expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ count: 2, question: 'Tag 2 songs “x”?' }));
+  });
+
+  it('the confirm seam gets the targets, also when an AI passed the selection', async () => {
+    const confirm = vi.fn(async (_c: { targets: readonly Song[]; count: number }) => true);
+    const t = setup({ kind: 'ids', ids: ['a'] }, { confirm, shown: () => ['a', 'b', 'c', 'd'] });
+    await t.registry.dispatch('library.selection.tag', { tag: 'x', selection: { kind: 'ids', ids: ['a', 'b'] } });
+    const asked = confirm.mock.calls[0]![0];
+    expect(asked.targets.map((s) => s.id)).toEqual(['a', 'b']);
+    expect(asked.count).toBe(2);
+  });
+
+  it('the lock is held while the person is asked: a second dispatch is busy and its question never shows', async () => {
+    let answer!: (yes: boolean) => void;
+    const confirm = vi.fn((_c: unknown) => new Promise<boolean>((r) => { answer = r; }));
+    const afterRun = vi.fn();
+    const t = setup({ kind: 'ids', ids: ['a', 'b'] }, { confirm, afterRun });
+    const first = t.registry.dispatch('library.selection.tag', { tag: 'x' });
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'y' }))).toBe('busy');
+    expect(code(await t.registry.dispatch('library.selection.moveToTrash', {}))).toBe('busy');
+    expect(confirm).toHaveBeenCalledTimes(1); // the first question was not replaced
+    answer(true);
+    expect(code(await first)).toBe('ok');
+    expect(afterRun).toHaveBeenCalledTimes(1); // after the lock was released
+    confirm.mockResolvedValueOnce(true);
+    expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'z' }))).toBe('ok');
+  });
+
+  it('a no releases the lock', async () => {
+    const confirm = vi.fn(async () => false);
+    const t = setup({ kind: 'ids', ids: ['a', 'b'] }, { confirm });
+    expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'x' }))).toBe('declined');
+    expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'x' }))).toBe('declined');
+  });
+
+  it('a throwing dialog releases the lock', async () => {
+    const confirm = vi.fn(async (_c: unknown): Promise<boolean> => { throw new Error('dialog crashed'); });
+    const t = setup({ kind: 'ids', ids: ['a', 'b'] }, { confirm });
+    expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'x' }))).not.toBe('busy');
+    confirm.mockResolvedValueOnce(true);
+    expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'x' }))).toBe('ok');
   });
 
   it('validates the action params', async () => {
