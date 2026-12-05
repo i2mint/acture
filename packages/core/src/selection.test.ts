@@ -438,6 +438,23 @@ describe('createSelectionCommands', () => {
     expect(code(await t.registry.dispatch('library.selection.tag', { tag: 'x' }))).toBe('declined');
   });
 
+  it('typeToConfirm reaches the dialog through a command, and a button on the shared lock is refused meanwhile', async () => {
+    let answer!: (yes: boolean) => void;
+    const confirm = vi.fn((_c: { typeToConfirm?: boolean }) => new Promise<boolean>((r) => { answer = r; }));
+    const lock = createSelectionLock();
+    const lib = library(Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, owner: 'me', trashed: false })));
+    const registry = createRegistry();
+    const none: SelectionAction<Song> = { ...trash(), reversal: 'none' };
+    for (const c of createSelectionCommands<Song, { owner?: string }>([none], { resolve: lib.resolve, lock, confirm, current: () => ({ kind: 'ids', ids: lib.rows.map((r) => r.id) }) })) registry.register(c);
+    const run = registry.dispatch('library.selection.moveToTrash', {});
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0]![0].typeToConfirm).toBe(true);
+    const plan = await planSelection(none, undefined, { kind: 'ids', ids: ['s0'] }, { resolve: lib.resolve, lock });
+    expect(await plan.go()).toBeNull(); // a button on the same lock: refused while the question is open
+    answer(false);
+    expect(code(await run)).toBe('declined');
+  });
+
   it('a throwing dialog releases the lock', async () => {
     const confirm = vi.fn(async (_c: unknown): Promise<boolean> => { throw new Error('dialog crashed'); });
     const t = setup({ kind: 'ids', ids: ['a', 'b'] }, { confirm });

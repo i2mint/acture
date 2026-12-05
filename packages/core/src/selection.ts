@@ -698,7 +698,8 @@ export interface SelectionCommandSeams<T, Q = SelectionQuery> extends SelectionS
    *  `confirmed` token is not needed and not accepted as a substitute for the dialog. It gets the
    *  `targets` (the items that will be acted on), so a dialog can name them ("a, b and 3 more"),
    *  also when an AI passed the selection. While it is open the lock is held: a second selection
-   *  action, from a button or an AI, answers `busy` instead of replacing the question. */
+   *  action, from a button or an AI, answers `busy` instead of replacing the question: so the
+   *  promise must always settle (a dismissed dialog answers `false`). */
   readonly confirm?: (confirmation: Confirmation & { count: number; targets: readonly T[] }) => Promise<boolean>;
   /** Validates a query passed as a parameter (default: any object). */
   readonly querySchema?: z.ZodType;
