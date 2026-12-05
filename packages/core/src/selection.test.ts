@@ -702,17 +702,47 @@ describe('scope: one action list for the row, the bar and the commands', () => {
   });
 
   it('a one action is offered for exactly one item and left out for several; the row menu is the same call', () => {
-    expect(actionsFor(list, [rows[0]!], undefined as never).map((o) => o.action.id)).toEqual(['tag', 'merge', 'rename', 'legacy']);
-    expect(actionsFor(list, rows.slice(0, 3), undefined as never).map((o) => o.action.id)).toEqual(['tag', 'merge', 'legacy']);
-    expect(actionsFor(list, [], undefined as never).map((o) => o.action.id)).toEqual(['tag', 'merge', 'legacy']);
+    expect(actionsFor(list, [rows[0]!]).map((o) => o.action.id)).toEqual(['tag', 'merge', 'rename', 'legacy']);
+    expect(actionsFor(list, rows.slice(0, 3)).map((o) => o.action.id)).toEqual(['tag', 'merge', 'legacy']);
+    expect(actionsFor(list, []).map((o) => o.action.id)).toEqual(['tag', 'merge', 'legacy']);
   });
 
   it('counts what applies ("2 of 3") and disables with the reason at zero', () => {
-    const three = actionsFor(list, rows.slice(0, 3), undefined as never).find((o) => o.action.id === 'tag')!;
+    const three = actionsFor(list, rows.slice(0, 3)).find((o) => o.action.id === 'tag')!;
     expect([three.applicable, three.total, three.enabled]).toEqual([2, 3, true]);
-    const none = actionsFor(list, [rows[2]!], undefined as never).find((o) => o.action.id === 'tag')!;
+    const none = actionsFor(list, [rows[2]!]).find((o) => o.action.id === 'tag')!;
     expect([none.enabled, none.reason]).toEqual([false, 'not yours']);
-    expect(actionsFor(list, [], undefined as never).find((o) => o.action.id === 'tag')!.reason).toBe('nothing is selected');
+    expect(actionsFor(list, []).find((o) => o.action.id === 'tag')!.reason).toBe('nothing is selected');
+  });
+
+  it('a list of actions with different params compiles and counts; params by id reach appliesTo', () => {
+    const withTag = { ...mk('tagIt', 'each'), appliesTo: (s: Song, p?: { tag: string }) => (p?.tag === 'x' ? s.owner === 'me' : true) } as unknown as SelectionAction<Song, { tag: string }>;
+    const mixed = [mk('plain', 'each'), withTag];
+    const offered = actionsFor(mixed, rows.slice(0, 3), { tagIt: { tag: 'x' } });
+    expect(offered.map((o) => [o.action.id, o.applicable])).toEqual([['plain', 3], ['tagIt', 2]]);
+    expect(missingBatchForms(mixed)).toEqual([]);
+  });
+
+  it('a one action given several items acts on none, from planSelection too, and says only_one before nothing_applies', async () => {
+    const lib = library();
+    const one = mk('library.selection.rename', 'one', { appliesTo: () => 'locked' });
+    const plan = await planSelection(one, undefined, { kind: 'ids', ids: ['a', 'b', 'c'] }, { resolve: lib.resolve });
+    expect(plan.targets).toEqual([]);
+    expect(plan.refused).toHaveLength(3);
+    const free = await planSelection(mk('x', 'one'), undefined, { kind: 'ids', ids: ['a', 'b'] }, { resolve: lib.resolve });
+    expect([free.targets.length, free.refused.map((r) => r.why)]).toEqual([0, ['works on one item at a time', 'works on one item at a time']]);
+    const registry = createRegistry();
+    for (const c of createSelectionCommands<Song, { owner?: string }>([one], { resolve: lib.resolve, current: () => ({ kind: 'ids', ids: ['a', 'b', 'c'] }) })) registry.register(c);
+    const r = await registry.dispatch('library.selection.rename', {}) as { ok: boolean; error?: { code: string } };
+    expect(r.error?.code).toBe('only_one');
+  });
+
+  it('a one action refused for its single item says why (nothing_applies), not only_one', async () => {
+    const lib = library();
+    const one = mk('library.selection.rename', 'one', { appliesTo: () => 'locked' });
+    const registry = createRegistry();
+    for (const c of createSelectionCommands<Song, { owner?: string }>([one], { resolve: lib.resolve, current: () => ({ kind: 'ids', ids: ['a'] }) })) registry.register(c);
+    expect(((await registry.dispatch('library.selection.rename', {})) as { error?: { code: string } }).error?.code).toBe('nothing_applies');
   });
 
   it('the command of a one action refuses several items (only_one), and runs on one', async () => {
