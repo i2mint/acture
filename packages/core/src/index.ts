@@ -52,6 +52,13 @@ export {
   toJsonSchema,
   fromStrictArgs,
 } from './schema-bridge.js';
+export {
+  ANTHROPIC_STRICT_LIMITS,
+  chooseStrict,
+  strictCost,
+  toAnthropicStrict,
+} from './strict-schema.js';
+export type { AnthropicStrict, StrictCandidate, StrictCost, StrictLimits } from './strict-schema.js';
 export type {
   ToJsonSchemaOptions,
   JsonSchemaEnvelope,

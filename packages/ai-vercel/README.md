@@ -36,6 +36,19 @@ for await (const part of result.fullStream) {
 }
 ```
 
+## Strict tool use
+
+```ts
+tools: toAITools(registry, { strict: { priority: ['app.present'] } })   // or strict: true
+```
+
+`strict` makes the provider guarantee schema-valid arguments. **Needs AI SDK v6 or later** (v5 has no per-tool `strict`; the field is ignored). `registry.dispatch` still validates with the command's own schema, so nothing is lost at runtime.
+
+- **Anthropic** (default). Strict mode accepts a subset of JSON Schema, so each strict tool's schema is projected onto it (`toAnthropicStrict` in `acture`): bounds, patterns and tuple lengths move into the description in words, objects are closed. A request is refused past 20 strict tools, 24 optional and 16 union-typed parameters across all of them, so tools go strict in `priority` order (command ids) and one that does not fit is skipped (a later, smaller one may still fit). The rest, and any tool strict mode cannot take (a record), are sent non-strict with their full schemas. `limits` overrides the numbers.
+- **OpenAI**: `strict: { provider: 'openai' }` makes every tool strict with `toJsonSchema(cmd, { strict: true })` (all properties required, optional ones nullable); the `null`s the model sends are removed (`fromStrictArgs`) before dispatch.
+
+A command's own `params.jsonSchema` (from `jsonParams()`) is used as stated when not strict.
+
 ## Tier filter
 
 Default: `{ tiers: ['stable'] }`. Pass `tiers: ['stable', 'experimental']` to expose experimental commands to the model.

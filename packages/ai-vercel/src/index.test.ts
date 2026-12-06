@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { z } from 'zod';
-import { createRegistry, defineCommand, ok, err } from 'acture';
+import { createRegistry, defineCommand, jsonParams, ok, err } from 'acture';
 import { toAITools, toToolNameMap } from './index.js';
 
 function setup() {
@@ -210,5 +210,89 @@ describe('toAITools — context hides unavailable commands (#67)', () => {
       'app_always',
       'app_edit_save',
     ]);
+  });
+});
+
+type Wire = { strict?: boolean; inputSchema: { jsonSchema: Record<string, any> }; description?: string };
+
+describe('a command\'s own jsonSchema', () => {
+  it('is what the model sees, as toolDefs and the MCP server read it', () => {
+    const stated = { type: 'object', properties: { q: { type: 'string', description: 'the query' } }, required: ['q'] };
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'app.find', title: 'Find', params: jsonParams(stated), execute: () => ok(1) }));
+    const tool = toAITools(registry)['app_find'] as unknown as Wire;
+    expect(tool.inputSchema.jsonSchema).toEqual(stated);
+    expect(tool.strict).toBeUndefined();
+  });
+});
+
+describe('toAITools({ strict })', () => {
+  const many = (names: string[], optional: number) => {
+    const registry = createRegistry();
+    for (const name of names) {
+      const shape: Record<string, z.ZodType> = { id: z.string().min(1) };
+      for (let i = 0; i < optional; i++) shape[`o${i}`] = z.number().min(0).optional();
+      registry.register(defineCommand({ id: `app.${name}`, title: name, params: z.object(shape), execute: () => ok(name) }));
+    }
+    return registry;
+  };
+
+  it('is off by default: no strict flag, the full schema', () => {
+    const t = toAITools(many(['a'], 1))['app_a'] as unknown as Wire;
+    expect(t.strict).toBeUndefined();
+    expect(t.inputSchema.jsonSchema.properties.o0.minimum).toBe(0);
+  });
+
+  it('marks tools strict with the projected schema', () => {
+    const t = toAITools(many(['a'], 1), { strict: true })['app_a'] as unknown as Wire;
+    expect(t.strict).toBe(true);
+    expect(t.inputSchema.jsonSchema.additionalProperties).toBe(false);
+    expect(t.inputSchema.jsonSchema.properties.o0.minimum).toBeUndefined();
+    expect(t.inputSchema.jsonSchema.properties.o0.description).toBe('(>= 0)');
+  });
+
+  it('goes strict in priority order until the request limits are spent; the rest keep their full schema', () => {
+    const registry = many(['a', 'b', 'c'], 10);
+    const strict = (opts: object) => {
+      const tools = toAITools(registry, { strict: opts }) as unknown as Record<string, Wire>;
+      return Object.fromEntries(Object.entries(tools).map(([k, v]) => [k, Boolean(v.strict)]));
+    };
+    // 10 optionals each, budget 24: two fit.
+    expect(strict({})).toEqual({ app_a: true, app_b: true, app_c: false });
+    expect(strict({ priority: ['app.c'] })).toEqual({ app_a: true, app_b: false, app_c: true });
+    expect(strict({ limits: { optional: 9 } })).toEqual({ app_a: false, app_b: false, app_c: false });
+    const tools = toAITools(registry, { strict: { priority: ['app.c'] } }) as unknown as Record<string, Wire>;
+    expect(tools['app_b']!.inputSchema.jsonSchema.properties.o0.minimum).toBe(0); // non-strict: unprojected
+  });
+
+  it('sends a tool strict mode cannot take (a record) non-strict, with its full schema', () => {
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'app.map', title: 'map', params: z.object({ m: z.record(z.string(), z.number().min(0)) }), execute: () => ok(1) }));
+    registry.register(defineCommand({ id: 'app.plain', title: 'plain', params: z.object({ x: z.string() }), execute: () => ok(1) }));
+    const tools = toAITools(registry, { strict: true }) as unknown as Record<string, Wire>;
+    expect([tools['app_map']!.strict, tools['app_plain']!.strict]).toEqual([undefined, true]);
+    expect(tools['app_map']!.inputSchema.jsonSchema.properties.m.additionalProperties).toEqual({ type: 'number', minimum: 0 });
+  });
+
+  it('the openai profile makes every tool strict, all properties required, and removes the nulls it asked for', async () => {
+    const registry = many(['a'], 1);
+    const t = toAITools(registry, { strict: { provider: 'openai' } })['app_a'] as unknown as Wire & { execute: (a: unknown) => Promise<{ ok: boolean }> };
+    expect(t.strict).toBe(true);
+    expect(t.inputSchema.jsonSchema.required).toEqual(['id', 'o0']);
+    expect((await t.execute({ id: 'x', o0: null })).ok).toBe(true); // Zod's .optional() refuses null: it was removed
+  });
+
+  it('lets a smaller tool still fit after a larger one was skipped', () => {
+    const registry = many(['big'], 30);
+    registry.register(defineCommand({ id: 'app.small', title: 'small', params: z.object({ x: z.string() }), execute: () => ok(1) }));
+    const tools = toAITools(registry, { strict: true }) as unknown as Record<string, Wire>;
+    expect([tools['app_big']!.strict, tools['app_small']!.strict]).toEqual([undefined, true]);
+  });
+
+  it('still validates with the command\'s own schema when dispatched', async () => {
+    const registry = many(['a'], 1);
+    const t = toAITools(registry, { strict: true })['app_a'] as unknown as { execute: (a: unknown) => Promise<{ ok: boolean }> };
+    expect((await t.execute({ id: '' })).ok).toBe(false); // min(1) was dropped from the wire schema but enforced here
+    expect((await t.execute({ id: 'x' })).ok).toBe(true);
   });
 });
