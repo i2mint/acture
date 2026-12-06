@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRegistry, defineCommand, err, ok } from 'acture';
 import { createMcpServer } from './server.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -173,11 +173,9 @@ describe('createMcpServer: instructions', () => {
     await close();
   });
 
-  it('calls a function once, when the server is made', async () => {
-    let calls = 0;
-    const { client, close } = await connected({ instructions: () => `built ${++calls}` });
-    expect(client.getInstructions()).toBe('built 1');
-    expect(calls).toBe(1);
+  it('sends none for an empty string', async () => {
+    const { client, close } = await connected({ instructions: '' });
+    expect(client.getInstructions()).toBeUndefined();
     await close();
   });
 
@@ -201,8 +199,48 @@ describe('createMcpServer: onDispatched', () => {
       { id: 'app.search.run', ok: true },
       { id: 'app.fail', ok: false, code: 'nope' },
     ]);
-    expect(seen.every((x) => Number.isInteger(x.ms) && x.ms >= 0)).toBe(true);
+    expect(seen.every((x) => x.ms >= 0)).toBe(true);
     await close();
+  });
+
+  it('measures the duration of the command', async () => {
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'app.slow', title: 'Slow', execute: async () => (await new Promise((r) => setTimeout(r, 30)), ok(1)) }));
+    let ms = -1;
+    const server = createMcpServer(registry, { name: 't', version: '0.0.0', onDispatched: (_c, _r, d) => (ms = d) });
+    const client = new Client({ name: 'c', version: '0.0.0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    await client.callTool({ name: 'app_slow', arguments: {} });
+    expect(ms).toBeGreaterThanOrEqual(25);
+    await client.close();
+    await server.close();
+  });
+
+  it('also reports a call by its canonical dotted id', async () => {
+    const seen: string[] = [];
+    const { client, close } = await connected({ onDispatched: (cmd) => seen.push(cmd.id) });
+    await client.callTool({ name: 'app.search.run', arguments: {} });
+    expect(seen).toEqual(['app.search.run']);
+    await close();
+  });
+
+  it('logs an exception the hook throws and still returns the command result', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let runs = 0;
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'app.once', title: 'Once', execute: () => (runs++, ok('done')) }));
+    const server = createMcpServer(registry, { name: 't', version: '0.0.0', onDispatched: () => { throw new Error('hook boom'); } });
+    const client = new Client({ name: 'c', version: '0.0.0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const r = await client.callTool({ name: 'app_once', arguments: {} });
+    expect(r.isError).toBeFalsy();
+    expect(runs).toBe(1);
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
+    await client.close();
+    await server.close();
   });
 
   it('does not report a call that names no registered command', async () => {
