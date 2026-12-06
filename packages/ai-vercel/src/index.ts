@@ -10,9 +10,10 @@
  * multi-step tool calling 400s. See the v1 → v2 note in CHANGELOG.md.
  *
  * Each command's JSON Schema (its own `params.jsonSchema` when it states one,
- * else its Zod `params` converted with Zod 4's native `z.toJSONSchema()`) is
- * handed to the AI SDK via `jsonSchema()` — see `parameterJsonSchema` for why
- * we keep that conversion ours. `strict` turns on strict tool use. Runtime validation is unaffected: `registry.dispatch`
+ * else its Zod `params` converted by core's `toJsonSchema`) is handed to the AI
+ * SDK via `jsonSchema()`, so the wire schema is ours, not whichever converter
+ * the SDK bundles (`ai` v4's Zod-v3-only one silently emitted `{}` for a Zod v4
+ * schema). `strict` turns on strict tool use. Runtime validation is unaffected: `registry.dispatch`
  * still validates against the original Zod schema, so refinements a JSON
  * Schema cannot express (e.g. `z.refine` predicates) are still enforced.
  *
@@ -31,16 +32,21 @@
 
 import { jsonSchema, tool } from 'ai';
 import type { Tool } from 'ai';
-import { z } from 'zod';
 import type {
   AnyCommandRecord,
   Context,
   Registry,
   Tier,
 } from 'acture';
-import { STRICT_OPTIONAL_LIMIT, chooseStrict, toStrictSchema } from './strict.js';
 import {
+  ANTHROPIC_STRICT_LIMITS,
   buildToolNameToIdMap,
+  chooseStrict,
+  fromStrictArgs,
+  type StrictLimits,
+  strictCost,
+  toAnthropicStrict,
+  toJsonSchema,
   commandIdToToolName,
   evaluateWhen,
   isFunctionWhen,
@@ -82,24 +88,32 @@ export interface ToAIToolsOptions {
   onDispatched?: (cmd: AnyCommandRecord, result: unknown) => void;
   /**
    * Strict tool use (`tool({ strict: true })`: the provider guarantees schema-valid arguments).
-   * `true` or an options object turns it on. A strict tool's schema is projected onto the subset
-   * strict mode accepts (see {@link toStrictSchema}); `registry.dispatch` still validates with the
-   * command's own schema. Anthropic refuses a request whose strict tools have more than 24 optional
-   * parameters in all, so tools go strict in `priority` order (command ids; the rest follow in
-   * registry order) until `budget` is spent, and the remaining tools are sent non-strict with their
-   * full schemas. Default: off.
+   * Needs AI SDK v6 or later (v5 has no per-tool `strict`: the field is ignored). `true` is
+   * `{ provider: 'anthropic' }`. `registry.dispatch` still validates with the command's own schema.
+   * Default: off. See {@link StrictOptions}.
    */
   strict?: boolean | StrictOptions;
 }
 
 export interface StrictOptions {
-  /** Optional parameters across the strict tools, at most. Default {@link STRICT_OPTIONAL_LIMIT} (24). */
-  budget?: number;
-  /** Command ids that go strict first. */
+  /**
+   * Whose strict mode (default `'anthropic'`).
+   * - `'anthropic'`: a strict tool's schema is projected onto the subset it accepts (`toAnthropicStrict`:
+   *   bounds, patterns and tuple lengths move into the description, objects are closed). The request
+   *   is refused past 20 strict tools, 24 optional and 16 union-typed parameters in all, so tools go
+   *   strict in `priority` order, skipping any that does not fit, and the rest are sent non-strict
+   *   with their full schemas (so does a tool strict mode cannot take, such as one with a record).
+   * - `'openai'`: every tool is strict, with `toJsonSchema(cmd, { strict: true })` (all properties
+   *   required, optional ones nullable); the model's `null`s are removed (`fromStrictArgs`) before dispatch.
+   */
+  provider?: 'anthropic' | 'openai';
+  /** Command ids that go strict first (anthropic). The others follow in registry order. */
   priority?: readonly string[];
+  /** Override the request-wide limits (anthropic); default `ANTHROPIC_STRICT_LIMITS`. */
+  limits?: Partial<StrictLimits>;
 }
 
-export { STRICT_OPTIONAL_LIMIT, optionalCount, toStrictSchema } from './strict.js';
+export { ANTHROPIC_STRICT_LIMITS };
 
 /**
  * Project the registry into `Record<string, Tool>` ready for
@@ -116,13 +130,35 @@ export function toAITools(
 ): Record<string, Tool> {
   const out: Record<string, Tool> = {};
   const commands = selectCommands(registry, options);
-  const schemas = new Map(commands.map((c) => [c.id, parameterJsonSchema(c.params)]));
-  const strict = strictIds(commands, schemas, options.strict);
+  const plan = strictPlan(commands, options.strict);
   for (const cmd of commands) {
-    const schema = schemas.get(cmd.id)!;
-    out[commandIdToToolName(cmd.id)] = projectCommand(registry, cmd, options, strict.has(cmd.id) ? { schema: toStrictSchema(schema), strict: true } : { schema });
+    out[commandIdToToolName(cmd.id)] = projectCommand(registry, cmd, options, plan.get(cmd.id) ?? { schema: toJsonSchema(cmd).inputSchema });
   }
   return out;
+}
+
+interface Wire {
+  schema: Record<string, unknown>;
+  strict?: true;
+  /** Arguments are cleaned of the nulls strict mode asked the model for (OpenAI). */
+  nulls?: boolean;
+}
+
+/** The strict tools' wire schemas by command id: none unless asked. */
+function strictPlan(commands: readonly AnyCommandRecord[], strict: ToAIToolsOptions['strict']): ReadonlyMap<string, Wire> {
+  const plan = new Map<string, Wire>();
+  if (!strict) return plan;
+  const { provider = 'anthropic', priority = [], limits } = strict === true ? {} : strict;
+  if (provider === 'openai') {
+    for (const cmd of commands) plan.set(cmd.id, { schema: toJsonSchema(cmd, { strict: true }).inputSchema, strict: true, nulls: true });
+    return plan;
+  }
+  const rank = (id: string) => (priority.includes(id) ? priority.indexOf(id) : priority.length);
+  const order = commands.map((c) => c.id).sort((a, b) => rank(a) - rank(b)); // stable: registry order within a rank
+  const projected = new Map(commands.map((c) => [c.id, toAnthropicStrict(toJsonSchema(c).inputSchema)]));
+  const candidates = new Map([...projected].map(([id, p]) => [id, { cost: strictCost(p.schema), supported: p.supported }]));
+  for (const id of chooseStrict(candidates, order, limits)) plan.set(id, { schema: projected.get(id)!.schema, strict: true });
+  return plan;
 }
 
 /**
@@ -166,39 +202,11 @@ function selectCommands(
   );
 }
 
-/**
- * A command's `params` as a JSON Schema: its own `jsonSchema` when it states one (as
- * `toolDefs` and the MCP server read it), else its Zod schema's, converted up front with Zod 4's
- * native `z.toJSONSchema()`. That keeps the wire schema ours: the exact JSON Schema the model sees
- * is decided here, not by whichever Zod-to-JSON-Schema converter the SDK happens to bundle, a
- * coupling that already bit us once (`ai` v4 shipped a Zod-v3-only converter that silently emitted
- * `{}` for a Zod v4 schema, leaving the model with a parameter-less tool it could not call).
- *
- * Runtime validation is unaffected: `registry.dispatch` still validates against the original
- * schema, so refinements a JSON Schema cannot express (e.g. `z.refine` predicates) are still
- * enforced. A command with no `params` projects to an empty object schema.
- */
-function parameterJsonSchema(params: AnyCommandRecord['params']): Record<string, unknown> {
-  const own = (params as { jsonSchema?: Record<string, unknown> } | undefined)?.jsonSchema;
-  if (own) return own;
-  return z.toJSONSchema((params ?? z.object({})) as z.ZodType<unknown>) as Record<string, unknown>;
-}
-
-/** The command ids that go strict: none unless asked; otherwise in priority order within the budget. */
-function strictIds(commands: readonly AnyCommandRecord[], schemas: ReadonlyMap<string, Record<string, unknown>>, strict: ToAIToolsOptions['strict']): ReadonlySet<string> {
-  if (!strict) return new Set();
-  const { budget = STRICT_OPTIONAL_LIMIT, priority = [] } = strict === true ? {} : strict;
-  const rank = (id: string) => (priority.includes(id) ? priority.indexOf(id) : priority.length);
-  const order = commands.map((c) => c.id).sort((a, b) => rank(a) - rank(b)); // stable: registry order within a rank
-  const projected = new Map(order.map((id) => [id, toStrictSchema(schemas.get(id)!)]));
-  return chooseStrict(projected, order, budget);
-}
-
 function projectCommand(
   registry: Registry,
   cmd: AnyCommandRecord,
   options: ToAIToolsOptions,
-  { schema, strict }: { schema: Record<string, unknown>; strict?: true },
+  { schema, strict, nulls }: Wire,
 ): Tool {
   const description = applyDeprecationPrefix(cmd, cmd.description);
   return tool({
@@ -209,7 +217,7 @@ function projectCommand(
       // `cmd.id` (not the sanitized wire name) is what the registry
       // dispatches on — sanitization is a wire-format concern, not a
       // dispatch concern.
-      const result = await registry.dispatch(cmd.id, args, resolveContext(options.context));
+      const result = await registry.dispatch(cmd.id, nulls ? fromStrictArgs(args, cmd.params) : args, resolveContext(options.context));
       options.onDispatched?.(cmd, result);
       // The AI SDK serializes whatever execute returns to JSON in the
       // tool-result message. Pass the Result through unchanged — the

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { z } from 'zod';
 import { createRegistry, defineCommand, jsonParams, ok, err } from 'acture';
-import { optionalCount, toAITools, toStrictSchema, toToolNameMap } from './index.js';
+import { toAITools, toToolNameMap } from './index.js';
 
 function setup() {
   const registry = createRegistry();
@@ -226,57 +226,6 @@ describe('a command\'s own jsonSchema', () => {
   });
 });
 
-describe('toStrictSchema', () => {
-  it('moves what strict mode cannot take into words, closes objects and turns oneOf into anyOf', () => {
-    const out = toStrictSchema(
-      z.toJSONSchema(
-        z.object({
-          n: z.number().min(1).max(5),
-          s: z.string().min(2).max(9),
-          p: z.tuple([z.number(), z.number()]),
-          u: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
-        }),
-      ) as Record<string, unknown>,
-    ) as any;
-    expect(out.additionalProperties).toBe(false);
-    expect(out.properties.n).toEqual({ type: 'number', description: '(>= 1, <= 5)' });
-    expect(out.properties.s.description).toBe('(at least 2 characters, at most 9 characters)');
-    expect(out.properties.p).toMatchObject({ type: 'array', items: { type: 'number' }, description: '(exactly 2 items)' });
-    expect(out.properties.p.prefixItems).toBeUndefined();
-    expect(JSON.stringify(out)).not.toMatch(/oneOf|minimum|maximum|minLength|\$schema/);
-    expect(out.properties.u.anyOf.every((o: any) => o.additionalProperties === false)).toBe(true);
-  });
-
-  it('keeps only keywords strict mode accepts (a walk over every keyword it leaves)', () => {
-    const KEPT = new Set(['type', 'properties', 'required', 'items', 'anyOf', 'allOf', 'enum', 'const', 'description', 'title', 'additionalProperties', '$ref', '$defs', 'format']);
-    const walk = (n: unknown, bad: string[] = []): string[] => {
-      if (Array.isArray(n)) n.forEach((x) => walk(x, bad));
-      else if (n && typeof n === 'object')
-        for (const [k, v] of Object.entries(n)) {
-          if (k === 'properties' || k === '$defs') Object.values(v as object).forEach((x) => walk(x, bad));
-          else (KEPT.has(k) || bad.push(k), walk(v, bad));
-        }
-      return bad;
-    };
-    const rich = z.object({ a: z.string().regex(/x/).default('x'), b: z.array(z.number().multipleOf(2)).min(1).max(3), c: z.string().email(), d: z.string().datetime(), e: z.enum(['p', 'q']) });
-    expect(walk(toStrictSchema(z.toJSONSchema(rich) as Record<string, unknown>))).toEqual([]);
-  });
-
-  it('does not change the schema it is given', () => {
-    const src = z.toJSONSchema(z.object({ n: z.number().min(1) })) as Record<string, unknown>;
-    const copy = structuredClone(src);
-    toStrictSchema(src);
-    expect(src).toEqual(copy);
-  });
-});
-
-describe('optionalCount', () => {
-  it('counts properties that are not required, at any depth', () => {
-    const schema = z.toJSONSchema(z.object({ a: z.string(), b: z.string().optional(), c: z.array(z.object({ d: z.number().optional(), e: z.number() })) })) as Record<string, unknown>;
-    expect(optionalCount(schema)).toBe(2);
-  });
-});
-
 describe('toAITools({ strict })', () => {
   const many = (names: string[], optional: number) => {
     const registry = createRegistry();
@@ -302,7 +251,7 @@ describe('toAITools({ strict })', () => {
     expect(t.inputSchema.jsonSchema.properties.o0.description).toBe('(>= 0)');
   });
 
-  it('goes strict in priority order until the optional-parameter budget is spent; the rest keep their full schema', () => {
+  it('goes strict in priority order until the request limits are spent; the rest keep their full schema', () => {
     const registry = many(['a', 'b', 'c'], 10);
     const strict = (opts: object) => {
       const tools = toAITools(registry, { strict: opts }) as unknown as Record<string, Wire>;
@@ -311,9 +260,26 @@ describe('toAITools({ strict })', () => {
     // 10 optionals each, budget 24: two fit.
     expect(strict({})).toEqual({ app_a: true, app_b: true, app_c: false });
     expect(strict({ priority: ['app.c'] })).toEqual({ app_a: true, app_b: false, app_c: true });
-    expect(strict({ budget: 9 })).toEqual({ app_a: false, app_b: false, app_c: false });
+    expect(strict({ limits: { optional: 9 } })).toEqual({ app_a: false, app_b: false, app_c: false });
     const tools = toAITools(registry, { strict: { priority: ['app.c'] } }) as unknown as Record<string, Wire>;
     expect(tools['app_b']!.inputSchema.jsonSchema.properties.o0.minimum).toBe(0); // non-strict: unprojected
+  });
+
+  it('sends a tool strict mode cannot take (a record) non-strict, with its full schema', () => {
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'app.map', title: 'map', params: z.object({ m: z.record(z.string(), z.number().min(0)) }), execute: () => ok(1) }));
+    registry.register(defineCommand({ id: 'app.plain', title: 'plain', params: z.object({ x: z.string() }), execute: () => ok(1) }));
+    const tools = toAITools(registry, { strict: true }) as unknown as Record<string, Wire>;
+    expect([tools['app_map']!.strict, tools['app_plain']!.strict]).toEqual([undefined, true]);
+    expect(tools['app_map']!.inputSchema.jsonSchema.properties.m.additionalProperties).toEqual({ type: 'number', minimum: 0 });
+  });
+
+  it('the openai profile makes every tool strict, all properties required, and removes the nulls it asked for', async () => {
+    const registry = many(['a'], 1);
+    const t = toAITools(registry, { strict: { provider: 'openai' } })['app_a'] as unknown as Wire & { execute: (a: unknown) => Promise<{ ok: boolean }> };
+    expect(t.strict).toBe(true);
+    expect(t.inputSchema.jsonSchema.required).toEqual(['id', 'o0']);
+    expect((await t.execute({ id: 'x', o0: null })).ok).toBe(true); // Zod's .optional() refuses null: it was removed
   });
 
   it('lets a smaller tool still fit after a larger one was skipped', () => {
