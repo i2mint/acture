@@ -45,6 +45,8 @@ await connectStdio(server);
 
 The server registers `tools/list` and `tools/call` handlers, and fires `notifications/tools/list_changed` whenever the registry's tier-filtered view changes. It does not know when your `context` changes: if `context` hides commands, send `server.notification({ method: 'notifications/tools/list_changed' })` when it does. A `context` function that throws surfaces as a protocol error, not a tool error; keep it total.
 
+Two more options, both optional. `instructions` (a string) goes in the `initialize` result, where clients such as Claude Code add it to the model's context: use it for what the tools only mean together (call A before B; numbers only from tool results). `onDispatched(cmd, result, ms)` is called after each `tools/call` that dispatched a registered command (the same hook `toAITools` takes, plus the duration), for counting calls, refusals and their error codes. It is not called for a name no command has, and an exception it throws is logged, not returned (the command has already run). It sees only MCP calls; `acture-telemetry` observes every dispatch.
+
 ## Read side — MCP resources (state exposure)
 
 Tools are the **write** side (actions). For an AI assistant that *operates* your app, the model also needs the **read** side: to *see* current state before it acts. MCP models read-only, application-driven context as **resources**. This package projects **views** — typed selectors over your state — as MCP resources, symmetric to how it projects commands as tools.

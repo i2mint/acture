@@ -17,8 +17,8 @@ import {
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
-import type { Registry, Tier } from 'acture';
-import { buildToolsList, callTool, resolveContext } from './tools.js';
+import type { AnyCommandRecord, Registry, Result, Tier } from 'acture';
+import { buildToolsList, formatToolResponse, resolveContext, resolveDispatchId } from './tools.js';
 import type { ContextSource } from './tools.js';
 import {
   buildResourcesList,
@@ -61,6 +61,22 @@ export interface CreateMcpServerOptions {
    *  Requires `views`. `true` uses defaults; pass `GetStateToolOptions` to
    *  customize the name/description/tiers. Default: off. */
   getStateTool?: boolean | GetStateToolOptions;
+  /** Called after each `tools/call` that dispatched a command, with the
+   *  command, its `Result` and the dispatch's duration in milliseconds: the
+   *  same hook `toAITools` (`acture-ai-vercel`) takes, for a host that counts
+   *  calls, refusals and their error codes (an eval, an audit log). `cmd.id`
+   *  is the canonical id, not the wire tool name. A call that names no
+   *  registered command, and the `getState` tool, do not reach it. It runs
+   *  after the command has, and an exception it throws is logged, never
+   *  returned: the model must not see a failure for a command that ran.
+   *  Sees only MCP calls; to observe every dispatch use the registry's own
+   *  hook (`acture-telemetry`). */
+  onDispatched?: (cmd: AnyCommandRecord, result: Result<unknown>, ms: number) => void;
+  /** The server's instructions, sent in the MCP `initialize` result; clients
+   *  such as Claude Code add them to the model's context. For what the tools
+   *  only mean together: an order to call them in, where numbers may come
+   *  from. */
+  instructions?: string;
 }
 
 /**
@@ -71,12 +87,14 @@ export function createMcpServer(
   registry: Registry,
   options: CreateMcpServerOptions,
 ): Server {
+  const { instructions } = options;
   const server = new Server(
     { name: options.name, version: options.version },
     {
       capabilities: options.views
         ? { tools: { listChanged: true }, resources: { subscribe: true } }
         : { tools: { listChanged: true } },
+      ...(instructions ? { instructions } : {}),
     },
   );
 
@@ -134,7 +152,18 @@ export function createMcpServer(
       const gs = callGetState(views, args);
       return { content: gs.content, ...(gs.isError ? { isError: true } : {}) };
     }
-    const response = await callTool(registry, params.name, args, resolveContext(options.context));
+    const t0 = Date.now();
+    const id = resolveDispatchId(registry, params.name);
+    const cmd = options.onDispatched ? registry.get(id) : undefined; // before dispatch: a command may unregister itself
+    const result = await registry.dispatch(id, args, resolveContext(options.context));
+    const response = formatToolResponse(result);
+    if (cmd) {
+      try {
+        options.onDispatched!(cmd, result, Date.now() - t0);
+      } catch (e) {
+        (globalThis as { console?: { error?: (...a: unknown[]) => void } }).console?.error?.(`acture-mcp-server: onDispatched threw for ${cmd.id}:`, e);
+      }
+    }
     return {
       content: response.content,
       ...(response.isError ? { isError: true } : {}),

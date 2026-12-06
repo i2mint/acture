@@ -167,7 +167,7 @@ export async function callTool(
 }
 
 /** Direct id wins; sanitized name falls back to the inverse map. */
-function resolveDispatchId(registry: Registry, name: string): string {
+export function resolveDispatchId(registry: Registry, name: string): string {
   if (registry.has(name)) return name;
   const map = buildToolNameToIdMap(registry.list({ tiers: 'all' }).map((c) => c.id));
   return map[name] ?? name;
