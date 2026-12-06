@@ -36,6 +36,14 @@ for await (const part of result.fullStream) {
 }
 ```
 
+## Strict tool use
+
+```ts
+tools: toAITools(registry, { strict: { priority: ['app.present'] } })   // or strict: true
+```
+
+`strict` makes the provider guarantee schema-valid arguments. Strict mode accepts only a subset of JSON Schema, so each strict tool's schema is projected onto it (`toStrictSchema`): bounds, patterns and tuple lengths move into the description in words, `oneOf` becomes `anyOf`, objects are closed. `registry.dispatch` still validates with the command's own schema, so nothing is lost at runtime. Anthropic refuses a request whose strict tools have more than 24 optional parameters in all, so tools go strict in `priority` order (command ids) until `budget` (default 24) is spent; the rest are sent non-strict with their full schemas. A command's own `params.jsonSchema` (from `jsonParams()`) is used as stated, strict or not.
+
 ## Tier filter
 
 Default: `{ tiers: ['stable'] }`. Pass `tiers: ['stable', 'experimental']` to expose experimental commands to the model.
