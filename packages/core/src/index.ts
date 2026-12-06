@@ -99,4 +99,4 @@ export type {
 } from './types.js';
 
 /** Package version. */
-export const __version = '1.5.0' as const;
+export const __version = '1.6.0' as const;
