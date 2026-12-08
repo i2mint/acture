@@ -26,7 +26,9 @@ classifiers = [
 dependencies = [
   # Official Model Context Protocol Python SDK. Pinned to a floor that
   # ships streamable-HTTP + structuredContent (added in mcp >=1.10).
-  "mcp >= 1.10",
+  # Below 2: mcp 2 renamed the result fields (isError, structuredContent,
+  # inputSchema) and the streamable-HTTP client this package uses.
+  "mcp >= 1.10, < 2",
 ]
 
 [project.optional-dependencies]

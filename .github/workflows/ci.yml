@@ -48,6 +48,29 @@ jobs:
           ls -la /tmp/acture-*.tgz
           tar -tzf /tmp/acture-*.tgz
 
+  # The Python client in python/ is published to PyPI by release.yml; the pnpm
+  # job above does not touch it.
+  python:
+    name: Python client
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        working-directory: python
+        run: python -m pip install '.[test]'
+
+      - name: Test
+        working-directory: python
+        run: python -m pytest
+
   # The published `acture-forms-rjsf` peer range is `^5.20.0 || ^6.0.0`. The job
   # above installs and tests the 6.x half; this one installs and tests the 5.x
   # half, so both ends of the promise are checked on every PR.
