@@ -22,7 +22,7 @@
         "jsonParams",
         "toolDefs"
       ],
-      "maxBytes": 4900,
+      "maxBytes": 5400,
       "noImports": true
     },
     {
@@ -34,6 +34,16 @@
         "err"
       ],
       "maxBytes": 12500
+    },
+    {
+      "entry": "acture/schema-lite",
+      "imports": [
+        "checkedSchema",
+        "shallowCheck",
+        "newId"
+      ],
+      "maxBytes": 2100,
+      "noImports": true
     },
     {
       "entry": "acture/selection",

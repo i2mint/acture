@@ -158,7 +158,7 @@ It leaves out the two things that make up most of the full entry's size:
 
 `acture/lite` loads no Zod at runtime: `dispatch` calls the `params` object's own `safeParse`, so a hand-written `{ safeParse }` guard works. `params` is typed structurally (anything with a `safeParse` returning `{ success, data }` or `{ success, error: { issues } }`), so a hand-written guard type-checks with no cast and no Zod types. The schema bridge (`toJsonSchema`) and the full entry's `defineCommand` checks need a Zod schema. The full entry imports Zod at runtime. Budgets per entry live in `size-budget.json` and are checked in CI by `pnpm --filter acture size`; the lite budget also fails if its bundle keeps any import (Zod included).
 
-**Commands as tools, without Zod.** A lite page states each command's params as JSON Schema with `jsonParams`, and `toolDefs(registry)` hands the commands to an agent as `{ name, description, inputSchema }`, named by `commandIdToToolName` (map a name back with `buildToolNameToIdMap`). `jsonParams` checks arguments at dispatch shallowly (an object, required keys, each top-level property's `type` and `enum`); pass `check` for more, or `check: () => []` for none. The stated schema is honoured by every projection, `toJsonSchema` included, so the same record serves the MCP server and the AI adapters unchanged. About 4.8 kB minified (2.3 kB gzip) with `createRegistry, defineCommand, ok, err, jsonParams, toolDefs`.
+**Commands as tools, without Zod.** A lite page states each command's params as JSON Schema with `jsonParams`, and `toolDefs(registry)` hands the commands to an agent as `{ name, description, inputSchema }`, named by `commandIdToToolName` (map a name back with `buildToolNameToIdMap`). `jsonParams` checks arguments at dispatch shallowly (an object, required keys, each top-level property's `type`, `enum`, `minLength`, `maxLength` and `pattern`); pass `check` for more, or `check: () => []` for none. The stated schema is honoured by every projection, `toJsonSchema` included, so the same record serves the MCP server and the AI adapters unchanged. About 5.3 kB minified (2.5 kB gzip) with `createRegistry, defineCommand, ok, err, jsonParams, toolDefs`.
 
 ```ts
 import { createRegistry, defineCommand, jsonParams, ok, toolDefs } from 'acture/lite';
@@ -170,6 +170,10 @@ registry.register(defineCommand({
 }));
 toolDefs(registry); // [{ name: 'board_show', description: 'Show cards on the board.', inputSchema: {...} }]
 ```
+
+### `acture/schema-lite`: the shallow JSON Schema check on its own
+
+For code that ships neither Zod nor a validator: `shallowCheck(schema, input)` returns `{ path, message }[]`, `checkedSchema(schema)` wraps it as `{ jsonSchema, safeParse, parse }`, and `newId()` is a UUID v4 that also works outside secure contexts. It checks the top level only (`required`, and per property `type`, primitive `enum`, `minLength`, `maxLength`, `pattern`); everything else is ignored, not rejected. The entry imports nothing, so a package that must stay dependency-free can take `acture` as a dev dependency and bundle it. About 2 kB minified.
 
 ### `acture/selection`: bulk actions on a selection
 

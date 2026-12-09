@@ -23,6 +23,10 @@
 import type { AnyCommandRecord, ParamSchema } from './types.js';
 import type { ListOptions, Registry } from './registry-core.js';
 import { commandIdToToolName } from './tool-name.js';
+import { safeParser, type ParamIssue } from './schema-lite.js';
+
+export { shallowCheck } from './schema-lite.js';
+export type { ParamIssue } from './schema-lite.js';
 
 /** One tool, as an agent or an MCP `tools/list` wants it. */
 export interface ToolDef {
@@ -31,54 +35,8 @@ export interface ToolDef {
   inputSchema: Record<string, unknown>;
 }
 
-/** One problem {@link jsonParams}'s check found, in the shape `dispatch` reports. */
-export interface ParamIssue {
-  path: readonly (string | number)[];
-  message: string;
-}
-
 /** The schema of a command with no params: an object with nothing in it. */
 const noParams = (): Record<string, unknown> => ({ type: 'object', properties: {}, additionalProperties: false });
-
-const TYPE_OF: Record<string, (v: unknown) => boolean> = {
-  string: (v) => typeof v === 'string',
-  number: (v) => typeof v === 'number' && Number.isFinite(v),
-  integer: (v) => Number.isInteger(v),
-  boolean: (v) => typeof v === 'boolean',
-  array: (v) => Array.isArray(v),
-  object: (v) => typeof v === 'object' && v !== null && !Array.isArray(v),
-  null: (v) => v === null,
-};
-
-function typeMatches(type: unknown, value: unknown): boolean {
-  const types = Array.isArray(type) ? type : [type];
-  return types.some((t) => typeof t !== 'string' || !(t in TYPE_OF) || TYPE_OF[t]!(value));
-}
-
-/**
- * The check {@link jsonParams} runs at dispatch: the arguments are an object,
- * every `required` key is there, and each top-level property has its declared
- * `type` (and is one of its `enum`). Nested values are not checked: a page
- * that needs more passes its own `check`.
- */
-export function shallowCheck(schema: Record<string, unknown>, input: unknown): ParamIssue[] {
-  if (!TYPE_OF.object!(input)) return [{ path: [], message: 'expected an object of arguments' }];
-  const args = input as Record<string, unknown>;
-  const issues: ParamIssue[] = [];
-  for (const key of (schema['required'] as string[] | undefined) ?? []) {
-    if (args[key] === undefined) issues.push({ path: [key], message: 'required' });
-  }
-  const properties = (schema['properties'] as Record<string, Record<string, unknown>> | undefined) ?? {};
-  for (const [key, value] of Object.entries(args)) {
-    const prop = properties[key];
-    if (prop === undefined || value === undefined) continue;
-    if ('type' in prop && !typeMatches(prop['type'], value))
-      issues.push({ path: [key], message: `expected ${JSON.stringify(prop['type'])}` });
-    else if (Array.isArray(prop['enum']) && !(prop['enum'] as unknown[]).includes(value))
-      issues.push({ path: [key], message: `expected one of ${JSON.stringify(prop['enum'])}` });
-  }
-  return issues;
-}
 
 /**
  * A params schema stated as JSON Schema, for a page without Zod.
@@ -91,16 +49,11 @@ export function jsonParams<P = Record<string, unknown>>(
   schema: Record<string, unknown>,
   options: { check?: (schema: Record<string, unknown>, input: unknown) => ParamIssue[] } = {},
 ): ParamSchema<P> & { readonly jsonSchema: Record<string, unknown> } {
-  const check = options.check ?? shallowCheck;
+  const safeParse = safeParser<P>(schema, options.check);
+  // A command dispatched with no arguments is checked as one given none.
   return Object.freeze({
     jsonSchema: schema,
-    safeParse(input: unknown) {
-      const value = input === undefined ? {} : input;
-      const issues = check(schema, value);
-      return issues.length === 0
-        ? ({ success: true, data: value as P } as const)
-        : ({ success: false, error: { issues } } as const);
-    },
+    safeParse: (input: unknown) => safeParse(input === undefined ? {} : input),
   });
 }
 
