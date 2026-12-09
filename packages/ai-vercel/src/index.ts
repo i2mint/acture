@@ -33,6 +33,7 @@
 import { jsonSchema, tool } from 'ai';
 import type { Tool } from 'ai';
 import type {
+  Result,
   AnyCommandRecord,
   Context,
   Registry,
@@ -82,10 +83,13 @@ export interface ToAIToolsOptions {
    *  tools were built stays hidden, even if a step makes it available. Omit it and every
    *  command that passes the tier filter is projected. */
   context?: ContextSource;
-  /** Called after each dispatch — useful for logging tool-call results.
-   *  Receives the original `AnyCommandRecord` (with the canonical `cmd.id`,
-   *  not the sanitized tool name). */
-  onDispatched?: (cmd: AnyCommandRecord, result: unknown) => void;
+  /** Called after each dispatch with the command, its `Result` and the
+   *  dispatch's duration in milliseconds (the same hook `createMcpServer`
+   *  takes). Receives the original `AnyCommandRecord` (with the canonical
+   *  `cmd.id`, not the sanitized tool name). An exception it throws, or a
+   *  rejection of the promise it returns (not awaited), is logged, never
+   *  returned: the model must not see a failure for a command that ran. */
+  onDispatched?: (cmd: AnyCommandRecord, result: Result<unknown>, ms: number) => void;
   /**
    * Strict tool use (`tool({ strict: true })`: the provider guarantees schema-valid arguments).
    * Needs AI SDK v6 or later (v5 has no per-tool `strict`: the field is ignored). `true` is
@@ -217,8 +221,15 @@ function projectCommand(
       // `cmd.id` (not the sanitized wire name) is what the registry
       // dispatches on — sanitization is a wire-format concern, not a
       // dispatch concern.
+      const t0 = Date.now();
       const result = await registry.dispatch(cmd.id, nulls ? fromStrictArgs(args, cmd.params) : args, resolveContext(options.context));
-      options.onDispatched?.(cmd, result);
+      const report = (e: unknown) =>
+        (globalThis as { console?: { error?: (...a: unknown[]) => void } }).console?.error?.(`acture-ai-vercel: onDispatched failed for ${cmd.id}:`, e);
+      try {
+        void Promise.resolve(options.onDispatched?.(cmd, result, Date.now() - t0) as unknown).catch(report);
+      } catch (e) {
+        report(e);
+      }
       // The AI SDK serializes whatever execute returns to JSON in the
       // tool-result message. Pass the Result through unchanged — the
       // model sees the same `{ ok, value | error }` shape on every
