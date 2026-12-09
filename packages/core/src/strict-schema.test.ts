@@ -44,6 +44,16 @@ describe('toAnthropicStrict', () => {
     expect(toAnthropicStrict(js(z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]))).supported).toBe(false);
   });
 
+  it('leaves a tuple with a rest element non-strict, whichever keyword comes first', () => {
+    const tail = z.tuple([z.string(), z.number()]).rest(z.boolean());
+    expect(toAnthropicStrict(js(z.object({ t: tail }))).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', items: { type: 'boolean' }, prefixItems: [{ type: 'string' }] }).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', prefixItems: [{ type: 'string' }], items: true }).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', items: [{ type: 'string' }], additionalItems: { type: 'boolean' } }).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', items: [{ type: 'string' }], additionalItems: false }).supported).toBe(true);
+    expect(toAnthropicStrict(js(z.object({ t: z.tuple([z.string(), z.number()]) }))).supported).toBe(true);
+  });
+
   it('projects draft-07 definitions and array-form items, and does not change its input', () => {
     const src = { type: 'object', properties: { a: { $ref: '#/definitions/A' }, t: { type: 'array', items: [{ type: 'number' }, { type: 'number' }] } }, definitions: { A: { type: 'object', properties: { n: { type: 'number', minimum: 1 } } } } };
     const copy = structuredClone(src);

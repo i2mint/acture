@@ -101,8 +101,25 @@ describe('toAITools', () => {
     );
     expect(onDispatched).toHaveBeenCalledOnce();
     // The callback sees the canonical dotted id, not the sanitized name.
-    const [cmd] = onDispatched.mock.calls[0]!;
-    expect((cmd as { id: string }).id).toBe('app.search');
+    expect(onDispatched).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'app.search' }),
+      expect.objectContaining({ ok: true }),
+      expect.any(Number),
+    );
+  });
+
+  it.each([
+    ['throws', () => { throw new Error('boom'); }],
+    ['rejects', async () => { throw new Error('boom'); }],
+  ])('returns the command result when onDispatched %s, and logs it', async (_how, onDispatched) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { registry } = setup();
+    const tools = toAITools(registry, { onDispatched });
+    const out = await (tools['app_search'] as unknown as { execute: (a: unknown) => Promise<unknown> }).execute({ query: 'x' });
+    expect(out).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('app.search'), expect.any(Error));
+    errors.mockRestore();
   });
 
   it('projects Zod v4 params to a non-empty JSON Schema on `inputSchema`', () => {

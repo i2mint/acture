@@ -67,8 +67,8 @@ export interface CreateMcpServerOptions {
    *  calls, refusals and their error codes (an eval, an audit log). `cmd.id`
    *  is the canonical id, not the wire tool name. A call that names no
    *  registered command, and the `getState` tool, do not reach it. It runs
-   *  after the command has, and an exception it throws is logged, never
-   *  returned: the model must not see a failure for a command that ran.
+   *  after the command has; an exception it throws, or a rejection
+   *  of the promise it returns (not awaited), is logged, never returned: the model must not see a failure for a command that ran.
    *  Sees only MCP calls; to observe every dispatch use the registry's own
    *  hook (`acture-telemetry`). */
   onDispatched?: (cmd: AnyCommandRecord, result: Result<unknown>, ms: number) => void;
@@ -158,10 +158,14 @@ export function createMcpServer(
     const result = await registry.dispatch(id, args, resolveContext(options.context));
     const response = formatToolResponse(result);
     if (cmd) {
+      const report = (e: unknown) =>
+        (globalThis as { console?: { error?: (...a: unknown[]) => void } }).console?.error?.(`acture-mcp-server: onDispatched failed for ${cmd.id}:`, e);
       try {
-        options.onDispatched!(cmd, result, Date.now() - t0);
+        // Not awaited (the reply must not wait on an audit log), but an async hook's rejection is
+        // still caught: unhandled, it would end a Node process.
+        void Promise.resolve(options.onDispatched!(cmd, result, Date.now() - t0) as unknown).catch(report);
       } catch (e) {
-        (globalThis as { console?: { error?: (...a: unknown[]) => void } }).console?.error?.(`acture-mcp-server: onDispatched threw for ${cmd.id}:`, e);
+        report(e);
       }
     }
     return {

@@ -225,6 +225,17 @@ describe('createMcpServer: onDispatched', () => {
     await close();
   });
 
+  it('logs a rejection of an async hook instead of leaving it unhandled', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { client, close } = await connected({ onDispatched: async () => { throw new Error('async boom'); } });
+    const reply = await client.callTool({ name: 'app_search_run', arguments: {} });
+    expect(reply.isError).toBeFalsy();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('app.search.run'), expect.any(Error));
+    errors.mockRestore();
+    await close();
+  });
+
   it('logs an exception the hook throws and still returns the command result', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     let runs = 0;
