@@ -10,7 +10,7 @@ The acture library itself is a TypeScript / JavaScript package on npm (https://w
 pip install acture
 ```
 
-Requires Python ≥ 3.10. Brings one runtime dependency: the official `mcp` SDK (≥ 1.10).
+Requires Python ≥ 3.10. Brings one runtime dependency: the official `mcp` SDK (2.x).
 
 ## Use
 
@@ -51,10 +51,10 @@ If you want the raw `CallToolResult` instead — without an exception — use `c
 
 ```python
 result = await client['app.may_fail'].call_raw(x=1)
-if result.isError:
+if result.is_error:
     print('failed:', result.content)
 else:
-    print('ok:', result.structuredContent)
+    print('ok:', result.structured_content)
 ```
 
 ## Transports

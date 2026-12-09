@@ -45,7 +45,8 @@ shapes the `acture` package exports, so swapping later is mechanical.
 This is a complete, self-contained `acture-mcp-server` client. Copy
 it into the target project (e.g. `acture_client.py`), adapt the names,
 delete what the project doesn't need. The only dependency is the
-official `mcp` SDK.
+official `mcp` SDK, 2.x (`mcp>=2,<3`; 1.x spells the result fields in
+camelCase).
 
 ```python
 """acture_client.py — minimal MCP client for an acture-mcp-server."""
@@ -80,12 +81,12 @@ class Command:
 
     async def __call__(self, **arguments: Any) -> Any:
         result = await self._session.call_tool(self._name, arguments=arguments or None)
-        if result.isError:
+        if result.is_error:
             code, message, details = _parse_error(result)
             raise ActureError(code, message, command_id=self._name, details=details)
-        if result.structuredContent is not None:
-            return result.structuredContent
-        return [b.model_dump(exclude_none=True) for b in result.content]
+        if result.structured_content is not None:
+            return result.structured_content
+        return [b.model_dump(by_alias=True, exclude_none=True) for b in result.content]
 
 
 class ActureClient(Mapping[str, Command]):
@@ -103,7 +104,7 @@ class ActureClient(Mapping[str, Command]):
             session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
             listing = await session.list_tools()
-            tools = {t.name: t.model_dump(exclude_none=True) for t in listing.tools}
+            tools = {t.name: t.model_dump(by_alias=True, exclude_none=True) for t in listing.tools}
             yield cls(session, tools)
 
     # Mapping protocol — dol/py2mcp style.
@@ -128,7 +129,7 @@ def _parse_error(result) -> tuple[str, str, Any]:
 ```
 
 That's the whole client. Add `from_http` (mirroring `from_stdio` but
-using `mcp.client.streamable_http.streamablehttp_client`) when the
+using `mcp.client.streamable_http.streamable_http_client`) when the
 project needs the HTTP transport.
 
 ---

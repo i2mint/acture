@@ -16,8 +16,8 @@ Errors-as-data is preserved at the boundary:
 - ``await client['cmd.id'](x=1)`` — raises :class:`ActureError` on
   ``{ isError: true }``. The convenient form.
 - ``await client['cmd.id'].call_raw(x=1)`` — returns the raw
-  ``CallToolResult`` dict (``isError``, ``content``, ``structuredContent``).
-  For callers who want the dict form.
+  ``CallToolResult`` (``is_error``, ``content``, ``structured_content``).
+  For callers who want to branch on it themselves.
 
 The package does NOT depend on Pydantic. A typed-models layer (e.g.
 ``datamodel-code-generator`` over ``tools/list`` schemas) is an
@@ -95,18 +95,18 @@ class Command:
         ``{type: 'object', properties: {}, additionalProperties: false}``
         — the JSON-Schema way of saying "no parameters".
         """
-        # The MCP SDK exposes the field as `inputSchema` on the Tool
-        # model; pulling from the dump preserves that name. Callers who
+        # The cache holds the wire names (`inputSchema`), whatever the SDK
+        # calls the attribute. Callers who
         # want a `pydantic` model can import `mcp.types.Tool` directly.
         return self._meta.get('inputSchema', {})
 
     async def __call__(self, **arguments: Any) -> Any:
-        """Dispatch the command and return ``structuredContent`` on
+        """Dispatch the command and return ``structured_content`` on
         success, raise :class:`ActureError` on failure.
 
         Equivalent to ``await client._session.call_tool(name, arguments)``
         followed by errors-as-data unwrapping. Use :meth:`call_raw` if
-        you need the full ``CallToolResult`` dict.
+        you need the full ``CallToolResult``.
         """
         result = await self._session.call_tool(self._name, arguments=arguments or None)
         return _unwrap_result(self._name, result)
@@ -115,7 +115,7 @@ class Command:
         """Dispatch the command and return the full ``CallToolResult``.
 
         Use when you need the raw error payload, the unstructured
-        ``content`` blocks, or both. Does NOT raise on ``isError``.
+        ``content`` blocks, or both. Does NOT raise on ``is_error``.
         """
         return await self._session.call_tool(self._name, arguments=arguments or None)
 
@@ -255,7 +255,7 @@ def _tools_to_dict(listing: ListToolsResult) -> dict[str, dict[str, Any]]:
     None-valued keys dropped so the cache stays small."""
     out: dict[str, dict[str, Any]] = {}
     for tool in listing.tools:
-        dumped = tool.model_dump(exclude_none=True)
+        dumped = tool.model_dump(by_alias=True, exclude_none=True)  # wire names: inputSchema
         # `name` is the key; keep it inside the meta dict too for
         # symmetry with Tool.model_dump's output (callers may want it).
         out[tool.name] = dumped
@@ -264,26 +264,26 @@ def _tools_to_dict(listing: ListToolsResult) -> dict[str, dict[str, Any]]:
 
 def _unwrap_result(name: str, result: CallToolResult) -> Any:
     """Convert a `CallToolResult` into the structured content, raising
-    `ActureError` if `isError: true`.
+    `ActureError` if it is an error.
 
     For acture-served tools, a successful dispatch arrives with
-    `structuredContent` set to the registered command's result value
+    `structured_content` set to the registered command's result value
     (per `acture-mcp-server`'s `formatToolResponse`). For SDK
     compatibility with non-acture servers, the fallback returns the
     `content` list verbatim.
     """
-    if result.isError:
+    if result.is_error:
         # `acture-mcp-server` packages errors into `content` as a text
         # block whose payload is the JSON-stringified `CommandError`.
         # Try to parse it; if that fails, surface a generic error.
         code, message, details = _parse_error_payload(result)
         raise ActureError(code, message, command_id=name, details=details)
-    if result.structuredContent is not None:
-        return result.structuredContent
+    if result.structured_content is not None:
+        return result.structured_content
     # No structured content — return the content blocks as-is so the
     # caller can decide how to interpret them. Tools that return only
     # text fall into this branch.
-    return [block.model_dump(exclude_none=True) for block in result.content]
+    return [block.model_dump(by_alias=True, exclude_none=True) for block in result.content]
 
 
 def _parse_error_payload(result: CallToolResult) -> tuple[str, str, Any]:

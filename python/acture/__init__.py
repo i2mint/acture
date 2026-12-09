@@ -28,8 +28,8 @@ returns a callable :class:`Command`.
 
 **Errors-as-data is preserved** at the MCP boundary. Calling a command
 the convenient way (``await client['cmd'](**params)``) raises
-:class:`ActureError` on ``isError`` results; calling ``call_raw`` returns
-the full ``CallToolResult`` dict for users who want to branch on the
+:class:`ActureError` on ``is_error`` results; calling ``call_raw`` returns
+the full ``CallToolResult`` for users who want to branch on the
 shape themselves.
 
 The package is intentionally **thin** — no Pydantic dependency, no

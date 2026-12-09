@@ -112,15 +112,15 @@ async def test_failure_raises_acture_error() -> None:
 async def test_call_raw_returns_full_result() -> None:
     async with echo_server() as client:
         result = await client['app.echo'].call_raw(text='hi')
-    assert result.isError is False
-    assert result.structuredContent == {'text': 'hi'}
+    assert result.is_error is False
+    assert result.structured_content == {'text': 'hi'}
 
 
 @pytest.mark.asyncio
 async def test_call_raw_does_not_raise_on_error() -> None:
     async with echo_server() as client:
         result = await client['app.fail'].call_raw()
-    assert result.isError is True
+    assert result.is_error is True
     assert len(result.content) >= 1
 
 
