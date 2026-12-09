@@ -226,6 +226,7 @@ function projectCommand(
       const report = (e: unknown) =>
         (globalThis as { console?: { error?: (...a: unknown[]) => void } }).console?.error?.(`acture-ai-vercel: onDispatched failed for ${cmd.id}:`, e);
       try {
+        // Not awaited, but a rejection is still caught: unhandled, it would end a Node process.
         void Promise.resolve(options.onDispatched?.(cmd, result, Date.now() - t0) as unknown).catch(report);
       } catch (e) {
         report(e);

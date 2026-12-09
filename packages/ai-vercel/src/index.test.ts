@@ -101,8 +101,11 @@ describe('toAITools', () => {
     );
     expect(onDispatched).toHaveBeenCalledOnce();
     // The callback sees the canonical dotted id, not the sanitized name.
-    const [cmd] = onDispatched.mock.calls[0]!;
-    expect((cmd as { id: string }).id).toBe('app.search');
+    expect(onDispatched).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'app.search' }),
+      expect.objectContaining({ ok: true }),
+      expect.any(Number),
+    );
   });
 
   it.each([

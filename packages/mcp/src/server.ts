@@ -67,8 +67,8 @@ export interface CreateMcpServerOptions {
    *  calls, refusals and their error codes (an eval, an audit log). `cmd.id`
    *  is the canonical id, not the wire tool name. A call that names no
    *  registered command, and the `getState` tool, do not reach it. It runs
-   *  after the command has; an exception it throws, or a rejection of the
-   *  promise it returns (not awaited), is logged, never returned: the model must not see a failure for a command that ran.
+   *  after the command has; an exception it throws, or a rejection
+   *  of the promise it returns (not awaited), is logged, never returned: the model must not see a failure for a command that ran.
    *  Sees only MCP calls; to observe every dispatch use the registry's own
    *  hook (`acture-telemetry`). */
   onDispatched?: (cmd: AnyCommandRecord, result: Result<unknown>, ms: number) => void;

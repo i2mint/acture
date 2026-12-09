@@ -69,9 +69,11 @@ export function toAnthropicStrict(input: Record<string, unknown>): AnthropicStri
     const src = node as Json;
     const out: Json = {};
     const notes: string[] = [];
-    // A tuple with a rest element (`prefixItems` plus a schema in `items`) has no strict form: one
-    // `items` schema cannot say "these first, then those", and forcing either refuses valid calls.
-    if (Array.isArray(src.prefixItems) && src.items && typeof src.items === 'object') unsupported(path, 'a tuple with a rest element');
+    // A tuple with a rest element has no strict form: one `items` schema cannot say "these first,
+    // then those", and forcing either refuses valid calls. The rest is `items` beside `prefixItems`
+    // (2020-12), or `additionalItems` beside an array `items` (draft-07); `false` closes the tuple.
+    const rest = Array.isArray(src.prefixItems) ? src.items : Array.isArray(src.items) ? src.additionalItems : undefined;
+    if (rest !== undefined && rest !== false) unsupported(path, 'a tuple with a rest element');
     for (const [k, v] of Object.entries(src)) {
       if (k === 'properties' || k === '$defs' || k === 'definitions') out[k] = Object.fromEntries(Object.entries(v as Json).map(([p, s]) => [p, walk(s, `${path}.${p}`)]));
       else if (k === 'oneOf') out.anyOf = walk(v, path);

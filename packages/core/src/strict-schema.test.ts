@@ -48,6 +48,9 @@ describe('toAnthropicStrict', () => {
     const tail = z.tuple([z.string(), z.number()]).rest(z.boolean());
     expect(toAnthropicStrict(js(z.object({ t: tail }))).supported).toBe(false);
     expect(toAnthropicStrict({ type: 'array', items: { type: 'boolean' }, prefixItems: [{ type: 'string' }] }).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', prefixItems: [{ type: 'string' }], items: true }).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', items: [{ type: 'string' }], additionalItems: { type: 'boolean' } }).supported).toBe(false);
+    expect(toAnthropicStrict({ type: 'array', items: [{ type: 'string' }], additionalItems: false }).supported).toBe(true);
     expect(toAnthropicStrict(js(z.object({ t: z.tuple([z.string(), z.number()]) }))).supported).toBe(true);
   });
 
