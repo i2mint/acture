@@ -100,6 +100,10 @@ The pure functions are exported for non-MCP hosts (a direct Anthropic tool array
 
 Failing dispatches do NOT throw on the MCP wire. They return `isError: true` with the JSON-serialized `{ code, message, details }` as content text. Per `acture-architecture-primer` §"errors as data" — the model sees errors, can recover.
 
+## Pictures in results
+
+An ok value shaped `{ ..., media: [{ data: base64, mediaType: 'image/png' }] }` becomes a text item (the value without `media`) plus one MCP `image` item per picture; `acture-ai-vercel` reads the same convention.
+
 ## Function when-clauses are skipped by default
 
 A command whose `when` clause is a function is not exposable to MCP (the body is opaque to static projection). `buildToolsList` skips such commands by default. Override with `excludeFunctionWhen: false` if you have a reason.
