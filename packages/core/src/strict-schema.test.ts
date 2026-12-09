@@ -54,6 +54,13 @@ describe('toAnthropicStrict', () => {
     expect(toAnthropicStrict(js(z.object({ t: z.tuple([z.string(), z.number()]) }))).supported).toBe(true);
   });
 
+  it('says the range of a tuple with optional members, in both drafts', () => {
+    const tail = z.tuple([z.string(), z.number().optional()]);
+    expect(toAnthropicStrict(js(z.object({ t: tail }))).schema.properties).toMatchObject({ t: { description: '(1 to 2 items)' } });
+    expect(toAnthropicStrict(z.toJSONSchema(tail, { target: 'draft-7' })).schema.description).toBe('(1 to 2 items)');
+    expect(toAnthropicStrict(js(z.tuple([z.string(), z.number()]))).schema.description).toBe('(exactly 2 items)');
+  });
+
   it('projects draft-07 definitions and array-form items, and does not change its input', () => {
     const src = { type: 'object', properties: { a: { $ref: '#/definitions/A' }, t: { type: 'array', items: [{ type: 'number' }, { type: 'number' }] } }, definitions: { A: { type: 'object', properties: { n: { type: 'number', minimum: 1 } } } } };
     const copy = structuredClone(src);
