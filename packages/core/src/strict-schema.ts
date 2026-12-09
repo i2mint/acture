@@ -78,11 +78,14 @@ export function toAnthropicStrict(input: Record<string, unknown>): AnthropicStri
       if (k === 'properties' || k === '$defs' || k === 'definitions') out[k] = Object.fromEntries(Object.entries(v as Json).map(([p, s]) => [p, walk(s, `${path}.${p}`)]));
       else if (k === 'oneOf') out.anyOf = walk(v, path);
       else if (k === 'prefixItems' || (k === 'items' && Array.isArray(v))) {
-        // A tuple becomes an array of its item type; the length goes into the description.
+        // A tuple becomes an array of its item type; the length goes into the description. Like an
+        // open object, an open tuple is closed: strict mode cannot say "these, then anything".
         const items = (v as unknown[]).map((n, i) => walk(n, `${path}[${i}]`));
         const same = items.every((x) => JSON.stringify(x) === JSON.stringify(items[0]));
         out.items = same ? items[0] : { anyOf: items };
-        notes.push(`exactly ${plural(items.length, 'item')}`);
+        // Optional trailing members: zod states the shorter length in `minItems`.
+        const least = typeof src.minItems === 'number' && src.minItems < items.length ? src.minItems : items.length;
+        notes.push(least === items.length ? `exactly ${plural(least, 'item')}` : `${least} to ${items.length} items`);
       } else if ((k === 'minItems' || k === 'maxItems') && ('prefixItems' in src || Array.isArray(src.items))) continue; // a tuple's length is said once
       else if (k === 'items' && typeof v === 'boolean') continue; // `items: false` closes a tuple
       else if (k === 'additionalProperties' && v !== false) {
