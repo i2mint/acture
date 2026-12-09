@@ -28,6 +28,8 @@ dependencies = [
   # snake_case (is_error, structured_content, input_schema). Capped at the next
   # major, which may rename again.
   "mcp >= 2, < 3",
+  # mcp 2's HTTP library: needed to send headers to `streamable_http_client`.
+  "httpx2",
 ]
 
 [project.optional-dependencies]

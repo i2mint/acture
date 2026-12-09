@@ -30,6 +30,11 @@ from mcp import StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 
+#: Seconds, as the SDK's own HTTP client has them: the read side stays open for a streamed reply.
+HTTP_TIMEOUT = 30.0
+HTTP_READ_TIMEOUT = 300.0
+
+
 @asynccontextmanager
 async def stdio_transport(
     command: str,
@@ -86,11 +91,13 @@ async def http_transport(
     from mcp.client.streamable_http import streamable_http_client
 
     # mcp 2 takes headers on an HTTP client, which the caller of
-    # `streamable_http_client` then owns and closes. The factory (the SDK's
-    # own timeouts) has no public import path.
-    from mcp.shared._httpx_utils import create_mcp_http_client
+    # `streamable_http_client` then owns and closes.
+    owned = nullcontext()
+    if headers:
+        import httpx2
 
-    owned = create_mcp_http_client(headers=dict(headers)) if headers else nullcontext()
+        timeout = httpx2.Timeout(HTTP_TIMEOUT, read=HTTP_READ_TIMEOUT)
+        owned = httpx2.AsyncClient(headers=dict(headers), timeout=timeout)
     async with owned as client:
         async with streamable_http_client(url, http_client=client) as streams:
             yield streams[0], streams[1]

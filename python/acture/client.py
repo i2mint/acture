@@ -101,12 +101,12 @@ class Command:
         return self._meta.get('inputSchema', {})
 
     async def __call__(self, **arguments: Any) -> Any:
-        """Dispatch the command and return ``structuredContent`` on
+        """Dispatch the command and return ``structured_content`` on
         success, raise :class:`ActureError` on failure.
 
         Equivalent to ``await client._session.call_tool(name, arguments)``
         followed by errors-as-data unwrapping. Use :meth:`call_raw` if
-        you need the full ``CallToolResult`` dict.
+        you need the full ``CallToolResult``.
         """
         result = await self._session.call_tool(self._name, arguments=arguments or None)
         return _unwrap_result(self._name, result)
@@ -115,7 +115,7 @@ class Command:
         """Dispatch the command and return the full ``CallToolResult``.
 
         Use when you need the raw error payload, the unstructured
-        ``content`` blocks, or both. Does NOT raise on ``isError``.
+        ``content`` blocks, or both. Does NOT raise on ``is_error``.
         """
         return await self._session.call_tool(self._name, arguments=arguments or None)
 
@@ -264,10 +264,10 @@ def _tools_to_dict(listing: ListToolsResult) -> dict[str, dict[str, Any]]:
 
 def _unwrap_result(name: str, result: CallToolResult) -> Any:
     """Convert a `CallToolResult` into the structured content, raising
-    `ActureError` if `isError: true`.
+    `ActureError` if it is an error.
 
     For acture-served tools, a successful dispatch arrives with
-    `structuredContent` set to the registered command's result value
+    `structured_content` set to the registered command's result value
     (per `acture-mcp-server`'s `formatToolResponse`). For SDK
     compatibility with non-acture servers, the fallback returns the
     `content` list verbatim.
