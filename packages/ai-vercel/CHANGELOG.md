@@ -1,5 +1,21 @@
 # acture-ai-vercel
 
+## 2.2.0
+
+### Minor Changes
+
+- 3461d25: `acture-ai-vercel`: `toAITools` builds each tool's schema with core's `toJsonSchema`, so a command's own `params.jsonSchema` (from `jsonParams()`) is what the model sees, as `toolDefs` and the MCP server already read it.
+
+  New `strict` option for strict tool use (`tool({ strict: true })`, which needs AI SDK v6 or later: v5 has no per-tool `strict` and ignores it). `strict: true` is Anthropic's mode: a strict tool's schema is projected onto the JSON Schema subset it accepts, and tools go strict in `priority` order until the request's limits (20 strict tools, 24 optional and 16 union-typed parameters in all) are spent; a tool that does not fit, or that strict mode cannot take (a record), is sent non-strict with its full schema. `strict: { provider: 'openai' }` makes every tool strict with core's OpenAI-style schema and removes the `null`s it asked the model for before dispatch. `registry.dispatch` always validates with the command's own schema.
+
+  `acture` (core) exports the Anthropic profile: `toAnthropicStrict(schema)` (the projection, with what it could not keep as `warnings` and `supported: false` for an open object or a root union), `strictCost(schema)` (optional and union-typed parameters, counted at each `$ref` use; a recursive schema costs `Infinity`), `chooseStrict(candidates, order, limits)` and `ANTHROPIC_STRICT_LIMITS`.
+
+- b24c751: Pictures in command results: an ok value with `media: [{ data, mediaType: 'image/…' }]` now reaches the model as pictures (an AI SDK content output; MCP `image` items) instead of base64 text. `toAITools` takes `media: 'image-data' | 'file' | false` (default `'image-data'`, for AI SDK 6 and 7). `acture` exports `splitMedia`; `acture-ai-vercel` and `acture-mcp-server` now require `acture` ^1.6.0. Type note: `CallToolResponse.content` is a text item followed by any image items.
+
+### Patch Changes
+
+- ea0c72e: `toAnthropicStrict` now reports a tuple with a rest element as unsupported, so the tool is sent non-strict instead of with a schema that refused every valid call. An `onDispatched` hook that throws or rejects is logged in both `createMcpServer` and `toAITools`, and never crashes the process or changes the tool result. `toAITools`' hook now gets the same arguments as the MCP server's: `(cmd, result, ms)`; a hook of `toAITools` that throws no longer surfaces to the model as a tool error.
+
 ## 2.1.0
 
 ### Minor Changes

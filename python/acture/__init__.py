@@ -54,7 +54,7 @@ __all__ = [
     '__version__',
 ]
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 """Version. Auto-synced to the npm ``acture`` package's version by
 ``scripts/sync-python-version.mjs`` at release time. Cross-language
 lockstep is the suite's existing convention; loosen it only with a
