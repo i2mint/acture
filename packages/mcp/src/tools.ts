@@ -17,6 +17,7 @@ import {
   evaluateWhen,
   isFunctionWhen,
   toJsonSchema,
+  splitMedia,
 } from 'acture';
 import { safeStringify } from './serialize.js';
 
@@ -134,7 +135,7 @@ function applyDeprecationPrefix(
 
 export interface CallToolResponse {
   /** MCP-conventional content array. We mirror the SDK shape minimally. */
-  content: Array<{ type: 'text'; text: string }>;
+  content: [{ type: 'text'; text: string }, ...Array<{ type: 'image'; data: string; mimeType: string }>];
   /** MCP-conventional flag for "this was an error result". `Result.ok = false`
    *  maps here so the model sees errors as data, not as a tool-call exception. */
   isError?: boolean;
@@ -178,13 +179,15 @@ export function resolveDispatchId(registry: Registry, name: string): string {
  *  is guarded ({@link safeStringify}): an `ok(undefined)` result yields a
  *  well-formed `"null"` text (not a dropped `text: undefined` field), and a
  *  non-JSON-serializable value or `error.details` surfaces as errors-as-data
- *  instead of throwing past the tool-call boundary. */
+ *  instead of throwing past the tool-call boundary. A value carrying pictures
+ *  (`media`, see `splitMedia` in `acture`) becomes a text item plus one `image` item each. */
 export function formatToolResponse(result: Result<unknown>): CallToolResponse {
   if (result.ok) {
-    const serialized = safeStringify(result.value);
-    return serialized.error
-      ? { content: [{ type: 'text', text: serialized.text }], isError: true, _actureResult: result }
-      : { content: [{ type: 'text', text: serialized.text }], _actureResult: result };
+    const pictures = splitMedia(result.value);
+    const serialized = safeStringify(pictures ? pictures.rest : result.value);
+    if (serialized.error) return { content: [{ type: 'text', text: serialized.text }], isError: true, _actureResult: result };
+    const images = (pictures?.media ?? []).map((m) => ({ type: 'image' as const, data: m.data, mimeType: m.mediaType }));
+    return { content: [{ type: 'text', text: serialized.text }, ...images], _actureResult: result };
   }
   const { code, message, details } = result.error;
   // Preserve the error code/message even when `details` is not serializable —

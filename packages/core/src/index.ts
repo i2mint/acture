@@ -70,6 +70,8 @@ export {
   TOOL_NAME_PATTERN,
   TOOL_NAME_MAX_LENGTH,
 } from './tool-name.js';
+export { splitMedia } from './media.js';
+export type { MediaItem } from './media.js';
 export { jsonParams, shallowCheck, toolDefs, toolDef } from './tool-defs.js';
 export type { ToolDef, ToolDefsOptions, ParamIssue } from './tool-defs.js';
 

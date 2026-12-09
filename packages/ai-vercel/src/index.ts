@@ -52,6 +52,7 @@ import {
   evaluateWhen,
   isFunctionWhen,
   isOk,
+  splitMedia,
 } from 'acture';
 
 /** See `acture-mcp-server` tools.ts: identical banner format. */
@@ -97,6 +98,13 @@ export interface ToAIToolsOptions {
    * Default: off. See {@link StrictOptions}.
    */
   strict?: boolean | StrictOptions;
+  /**
+   * How pictures in a result (`{ ..., media: [{ data, mediaType: 'image/…' }] }`) reach the model:
+   * `'image-data'` (default: AI SDK 6 and 7), `'file'` (AI SDK 7 only, whose newer form of the
+   * same, without its deprecation notice), or `false` to send them as JSON text. AI SDK 5 always
+   * gets JSON text. A result without pictures is sent as JSON, as before.
+   */
+  media?: 'file' | 'image-data' | false;
 }
 
 export interface StrictOptions {
@@ -217,6 +225,7 @@ function projectCommand(
     description: description ?? cmd.title,
     inputSchema: jsonSchema(schema as Parameters<typeof jsonSchema>[0]),
     ...(strict ? { strict } : {}),
+    ...(options.media === false ? {} : { toModelOutput: modelOutput(options.media ?? 'image-data') as never }),
     execute: async (args: unknown) => {
       // `cmd.id` (not the sanitized wire name) is what the registry
       // dispatches on — sanitization is a wire-format concern, not a
@@ -239,6 +248,22 @@ function projectCommand(
       return { ok: false, error: result.error };
     },
   });
+}
+
+/** The SDK's `toModelOutput`: pictures as content parts, everything else as the JSON it was. */
+function modelOutput(form: 'file' | 'image-data') {
+  return (arg: unknown) => {
+    // AI SDK 6+ passes `{ toolCallId, input, output }`; 5 passes the output itself (no pictures there).
+    const wrapped = typeof arg === 'object' && arg !== null && 'toolCallId' in arg;
+    const output = (wrapped ? (arg as unknown as { output: unknown }).output : arg) as { ok: boolean; value?: unknown };
+    const pictures = wrapped && output?.ok ? splitMedia(output.value) : undefined;
+    // As the SDK's own default does: `toJSON` applied, undefined fields dropped.
+    if (!pictures) return { type: 'json', value: output === undefined ? null : JSON.parse(JSON.stringify(output)) };
+    const parts = pictures.media.map(({ data, mediaType }) =>
+      form === 'file' ? { type: 'file', mediaType, data: { type: 'data', data } } : { type: 'image-data', mediaType, data },
+    );
+    return { type: 'content', value: [{ type: 'text', text: JSON.stringify({ ...output, value: pictures.rest }) }, ...parts] };
+  };
 }
 
 function applyDeprecationPrefix(
