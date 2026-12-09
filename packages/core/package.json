@@ -31,6 +31,11 @@
       "import": "./dist/lite.js",
       "require": "./dist/lite.cjs"
     },
+    "./schema-lite": {
+      "types": "./dist/schema-lite.d.ts",
+      "import": "./dist/schema-lite.js",
+      "require": "./dist/schema-lite.cjs"
+    },
     "./selection": {
       "types": "./dist/selection.d.ts",
       "import": "./dist/selection.js",
@@ -50,6 +55,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
     "esbuild": "^0.25.12",
     "fast-check": "^4.0.0",
     "tsup": "^8.3.0",
