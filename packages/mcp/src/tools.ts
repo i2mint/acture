@@ -17,9 +17,9 @@ import {
   evaluateWhen,
   isFunctionWhen,
   toJsonSchema,
+  splitMedia,
 } from 'acture';
 import { safeStringify } from './serialize.js';
-import { splitMedia } from './media.js';
 
 /** MCP tool envelope as understood by `tools/list`. The SDK's exact
  *  type lives in `@modelcontextprotocol/sdk/types.js`; we mirror the
@@ -180,7 +180,7 @@ export function resolveDispatchId(registry: Registry, name: string): string {
  *  well-formed `"null"` text (not a dropped `text: undefined` field), and a
  *  non-JSON-serializable value or `error.details` surfaces as errors-as-data
  *  instead of throwing past the tool-call boundary. A value carrying pictures
- *  (`media`, see `media.ts`) becomes a text item plus one `image` item each. */
+ *  (`media`, see `splitMedia` in `acture`) becomes a text item plus one `image` item each. */
 export function formatToolResponse(result: Result<unknown>): CallToolResponse {
   if (result.ok) {
     const pictures = splitMedia(result.value);

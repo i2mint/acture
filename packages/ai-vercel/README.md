@@ -51,7 +51,7 @@ A command's own `params.jsonSchema` (from `jsonParams()`) is used as stated when
 
 ## Pictures in results
 
-A command that returns a picture puts it in `media`: `ok({ frame: 3, media: [{ data: base64, mediaType: 'image/jpeg' }] })`. The model then sees the picture, not its base64 as text: `toAITools` sends the rest of the value as text and each picture as a file part, and `acture-mcp-server` sends MCP `image` items. Pass `media: 'image-data'` on AI SDK 6, or `media: false` to send plain JSON (AI SDK 5 always does). A chat that keeps tool results across turns should drop old pictures from them.
+A command that returns a picture puts it in `media`: `ok({ frame: 3, media: [{ data: base64, mediaType: 'image/jpeg' }] })`. The model then sees the picture, not its base64 as text: `toAITools` sends the rest of the value as text and each picture as a file part, and `acture-mcp-server` sends MCP `image` items. The default form works on AI SDK 6 and 7; on 7 pass `media: 'file'` to avoid the SDK's deprecation notice. `media: false` sends plain JSON, as AI SDK 5 always does. Whether a picture is seen also depends on the provider: OpenAI's chat-completions API receives tool results as text. A chat that keeps tool results across turns should drop old pictures from them.
 
 ## Tier filter
 

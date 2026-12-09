@@ -22,8 +22,15 @@ async function sentBack(value: unknown, options?: ToAIToolsOptions) {
 const picture = { data: 'QUJD', mediaType: 'image/png' };
 
 describe('pictures in results', () => {
-  it('sends the rest as text and each picture as a file part', async () => {
+  it('by default sends the rest as text and each picture as image-data, which SDK 6 reads too', async () => {
     const out = await sentBack({ frame: 3, media: [picture] });
+    // SDK 7 hands the provider its own `file` form of it.
+    expect(JSON.stringify(out.value)).toContain('QUJD');
+    expect((out.value as unknown[])[1]).toMatchObject({ type: 'file', mediaType: 'image/png' });
+  });
+
+  it("sends file parts with media: 'file'", async () => {
+    const out = await sentBack({ frame: 3, media: [picture] }, { media: 'file' });
     expect(out.type).toBe('content');
     const [text, file] = out.value as [{ text: string }, unknown];
     expect(JSON.parse(text.text)).toEqual({ ok: true, value: { frame: 3 } });
@@ -37,6 +44,20 @@ describe('pictures in results', () => {
     ['media: false', { media: [picture] }, { media: false as const }],
   ])('leaves %s as JSON', async (_what, value, options) => {
     expect(await sentBack(value, options)).toEqual({ type: 'json', value: { ok: true, value } });
+  });
+
+  it('serialises a result without pictures as the SDK does, also from history', async () => {
+    class Point {
+      x = 1;
+      toJSON() {
+        return { pt: this.x };
+      }
+    }
+    const registry = createRegistry();
+    registry.register(defineCommand({ id: 'cam.shot', title: 'Shot', execute: () => ok({ at: new Point(), gone: undefined }) }));
+    const tool = toAITools(registry)['cam_shot'] as unknown as { toModelOutput: (a: unknown) => unknown };
+    const output = { ok: true, value: { at: new Point(), gone: undefined } };
+    expect(tool.toModelOutput({ toolCallId: 'c', input: {}, output })).toStrictEqual({ type: 'json', value: { ok: true, value: { at: { pt: 1 } } } });
   });
 
   it('passes the output through under AI SDK 5, which hands it over unwrapped', () => {

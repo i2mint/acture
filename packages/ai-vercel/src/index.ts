@@ -52,8 +52,8 @@ import {
   evaluateWhen,
   isFunctionWhen,
   isOk,
+  splitMedia,
 } from 'acture';
-import { splitMedia } from './media.js';
 
 /** See `acture-mcp-server` tools.ts: identical banner format. */
 const DEPRECATION_PREFIX_BARE = '[DEPRECATED]';
@@ -100,8 +100,9 @@ export interface ToAIToolsOptions {
   strict?: boolean | StrictOptions;
   /**
    * How pictures in a result (`{ ..., media: [{ data, mediaType: 'image/…' }] }`) reach the model:
-   * `'file'` (default, AI SDK 7), `'image-data'` (AI SDK 6), or `false` to send them as JSON text.
-   * AI SDK 5 always gets JSON text. A result without pictures is sent as JSON, as before.
+   * `'image-data'` (default: AI SDK 6 and 7), `'file'` (AI SDK 7 only, whose newer form of the
+   * same, without its deprecation notice), or `false` to send them as JSON text. AI SDK 5 always
+   * gets JSON text. A result without pictures is sent as JSON, as before.
    */
   media?: 'file' | 'image-data' | false;
 }
@@ -224,7 +225,7 @@ function projectCommand(
     description: description ?? cmd.title,
     inputSchema: jsonSchema(schema as Parameters<typeof jsonSchema>[0]),
     ...(strict ? { strict } : {}),
-    ...(options.media === false ? {} : { toModelOutput: modelOutput(options.media ?? 'file') as never }),
+    ...(options.media === false ? {} : { toModelOutput: modelOutput(options.media ?? 'image-data') as never }),
     execute: async (args: unknown) => {
       // `cmd.id` (not the sanitized wire name) is what the registry
       // dispatches on — sanitization is a wire-format concern, not a
@@ -256,7 +257,8 @@ function modelOutput(form: 'file' | 'image-data') {
     const wrapped = typeof arg === 'object' && arg !== null && 'toolCallId' in arg;
     const output = (wrapped ? (arg as unknown as { output: unknown }).output : arg) as { ok: boolean; value?: unknown };
     const pictures = wrapped && output?.ok ? splitMedia(output.value) : undefined;
-    if (!pictures) return { type: 'json', value: output };
+    // As the SDK's own default does: `toJSON` applied, undefined fields dropped.
+    if (!pictures) return { type: 'json', value: output === undefined ? null : JSON.parse(JSON.stringify(output)) };
     const parts = pictures.media.map(({ data, mediaType }) =>
       form === 'file' ? { type: 'file', mediaType, data: { type: 'data', data } } : { type: 'image-data', mediaType, data },
     );
