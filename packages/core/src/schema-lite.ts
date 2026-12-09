@@ -1,7 +1,12 @@
 /**
  * `acture/schema-lite` — a check of the top level of a JSON Schema, for code
  * that ships neither Zod nor a validator. Imports nothing, so a package that
- * must stay dependency-free can take it as a dev dependency and bundle it.
+ * must stay dependency-free can take it as a dev dependency and bundle its
+ * JavaScript (type declarations are not inlined: such a package declares its
+ * own types for what it exports).
+ *
+ * It checks an object of named values (a command's arguments, a record): any
+ * other input is an issue, whatever the schema's root `type` says.
  *
  * The subset (draft 2020-12), applied to an object and its own properties:
  * `required`, and per property `type`, `enum` (primitive members),
@@ -56,7 +61,8 @@ function compile(pattern: string): RegExp | undefined {
 function problem(value: unknown, prop: Record<string, unknown>): string | undefined {
   const { type, enum: members, minLength, maxLength, pattern } = prop;
   if (type !== undefined && !typeMatches(type, value)) return `expected ${JSON.stringify(type)}`;
-  if (Array.isArray(members) && members.every((m) => m === null || typeof m !== 'object') && !members.includes(value))
+  // Objects and arrays are not compared with the members: a member could equal them deeply.
+  if (Array.isArray(members) && (value === null || typeof value !== 'object') && !members.includes(value))
     return `expected one of ${JSON.stringify(members)}`;
   if (typeof value !== 'string') return undefined; // the rest are string keywords
   if (typeof minLength === 'number' && [...value].length < minLength) return `expected at least ${minLength} characters`;
@@ -93,7 +99,8 @@ export function safeParser<T>(schema: Record<string, unknown>, check: Check = sh
 /**
  * `{ jsonSchema, safeParse, parse }` over a JSON Schema, which stays the only
  * statement of the rules. `check` replaces {@link shallowCheck}. The data is
- * the input itself: nothing is stripped, coerced or defaulted.
+ * the input itself: nothing is stripped, coerced or defaulted, and `undefined`
+ * is refused (`jsonParams` alone reads it as no arguments, `{}`).
  */
 export function checkedSchema<T = Record<string, unknown>>(
   jsonSchema: Record<string, unknown>,

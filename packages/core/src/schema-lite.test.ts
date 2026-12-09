@@ -58,11 +58,13 @@ describe('shallowCheck', () => {
   it('ignores what is outside the subset, including a pattern that does not compile with u', () => {
     const s = { properties: { a: { type: 'string', format: 'email', pattern: '\\-' }, b: { enum: [{ x: 1 }] } } };
     expect(shallowCheck(s, { a: 'no', b: { x: 2 } })).toEqual([]);
+    // A primitive is still held to the primitive members of a mixed enum.
+    expect(shallowCheck({ properties: { c: { enum: ['a', { x: 1 }] } } }, { c: 'b' })).toHaveLength(1);
   });
 
   it('reads only own keys, of the schema and of the input', () => {
     expect(shallowCheck({ required: ['toString'] }, {})).toEqual([{ path: ['toString'], message: 'required' }]);
-    expect(shallowCheck({ properties: {} }, { constructor: 1 })).toEqual([]);
+    expect(shallowCheck({ properties: Object.create({ a: { type: 'string' } }) }, { a: 1 })).toEqual([]);
   });
 });
 

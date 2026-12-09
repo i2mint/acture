@@ -173,7 +173,7 @@ toolDefs(registry); // [{ name: 'board_show', description: 'Show cards on the bo
 
 ### `acture/schema-lite`: the shallow JSON Schema check on its own
 
-For code that ships neither Zod nor a validator: `shallowCheck(schema, input)` returns `{ path, message }[]`, `checkedSchema(schema)` wraps it as `{ jsonSchema, safeParse, parse }`, and `newId()` is a UUID v4 that also works outside secure contexts. It checks the top level only (`required`, and per property `type`, primitive `enum`, `minLength`, `maxLength`, `pattern`); everything else is ignored, not rejected. The entry imports nothing, so a package that must stay dependency-free can take `acture` as a dev dependency and bundle it. About 2 kB minified.
+For code that ships neither Zod nor a validator: `shallowCheck(schema, input)` returns `{ path, message }[]`, `checkedSchema(schema)` wraps it as `{ jsonSchema, safeParse, parse }`, `safeParser(schema)` is the `safeParse` alone, and `newId()` is a UUID v4 that also works outside secure contexts. It checks the top level only (`required`, and per property `type`, primitive `enum`, `minLength`, `maxLength`, `pattern`); everything else is ignored, not rejected. The entry imports nothing, so a package that must stay dependency-free can take `acture` as a dev dependency and bundle its JavaScript; type declarations are not inlined, so such a package declares its own types for what it exports. About 2 kB minified.
 
 ### `acture/selection`: bulk actions on a selection
 
