@@ -10,7 +10,7 @@ Two transports ship in v1:
   MCP streamable-HTTP transport.
 
 Both are thin wrappers around the official ``mcp`` Python SDK's
-``stdio_client`` and ``streamablehttp_client``. They exist as factories
+``stdio_client`` and ``streamable_http_client``. They exist as factories
 so :class:`acture.ActureClient` can take a uniform constructor argument
 (an async context manager that yields ``(read, write)`` streams).
 
@@ -23,17 +23,11 @@ re-invent the configuration surface.
 from __future__ import annotations
 
 import inspect
-from contextlib import AsyncExitStack, asynccontextmanager
-from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from typing import Any, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 
 from mcp import StdioServerParameters
 from mcp.client.stdio import stdio_client
-
-if TYPE_CHECKING:
-    # The streamable-HTTP transport's exact API surface varies across
-    # mcp SDK versions; import it lazily so the package imports cleanly
-    # even if the SDK on the host installed a build without HTTP.
-    pass
 
 
 @asynccontextmanager
@@ -78,10 +72,7 @@ async def http_transport(
 ) -> AsyncIterator[tuple[Any, Any]]:
     """Connect to an MCP server over streamable-HTTP and yield ``(read, write)``.
 
-    A thin wrapper over the SDK's ``streamablehttp_client``. Imported
-    lazily so the package's base import works even if the host's ``mcp``
-    install does not include the HTTP transport (older versions, slimmed
-    installs).
+    A thin wrapper over the SDK's ``streamable_http_client``.
 
     Args:
         url: server URL, including scheme. The MCP spec defines a
@@ -92,24 +83,17 @@ async def http_transport(
     Yields:
         A ``(read, write)`` pair of streams.
     """
-    try:
-        from mcp.client.streamable_http import streamablehttp_client
-    except ImportError as exc:  # pragma: no cover — depends on SDK build
-        raise RuntimeError(
-            'acture: HTTP transport not available — the installed `mcp` '
-            'package does not expose mcp.client.streamable_http. Upgrade '
-            '`mcp` or use `stdio_transport` instead.'
-        ) from exc
+    from mcp.client.streamable_http import streamable_http_client
 
-    async with streamablehttp_client(url, headers=dict(headers) if headers else None) as ctx:
-        # streamablehttp_client yields (read, write, get_session_id) in
-        # recent SDK builds; older builds yield just (read, write). We
-        # only need the streams here — discard the third tuple slot if
-        # present.
-        if isinstance(ctx, tuple) and len(ctx) >= 2:
-            yield ctx[0], ctx[1]
-        else:  # pragma: no cover — defensive against future SDK changes
-            yield ctx
+    # mcp 2 takes headers on an HTTP client, which the caller of
+    # `streamable_http_client` then owns and closes. The factory (the SDK's
+    # own timeouts) has no public import path.
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    owned = create_mcp_http_client(headers=dict(headers)) if headers else nullcontext()
+    async with owned as client:
+        async with streamable_http_client(url, http_client=client) as streams:
+            yield streams[0], streams[1]
 
 
 class CallbackTransport:
@@ -151,13 +135,13 @@ class CallbackTransport:
     async def feed(self, message: Mapping[str, Any]) -> None:
         """Hand the transport one JSON-RPC message the page posted back."""
         from mcp.shared.message import SessionMessage
-        from mcp.types import JSONRPCMessage
+        from mcp.types.jsonrpc import jsonrpc_message_adapter
 
         if self._inbox_in is None:
             raise RuntimeError('acture: CallbackTransport.feed before the transport was entered')
         if self._closed:
             return
-        parsed = JSONRPCMessage.model_validate(dict(message))
+        parsed = jsonrpc_message_adapter.validate_python(dict(message))
         await self._inbox_in.send(SessionMessage(parsed))
 
     async def close(self) -> None:

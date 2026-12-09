@@ -16,8 +16,8 @@ Errors-as-data is preserved at the boundary:
 - ``await client['cmd.id'](x=1)`` — raises :class:`ActureError` on
   ``{ isError: true }``. The convenient form.
 - ``await client['cmd.id'].call_raw(x=1)`` — returns the raw
-  ``CallToolResult`` dict (``isError``, ``content``, ``structuredContent``).
-  For callers who want the dict form.
+  ``CallToolResult`` (``is_error``, ``content``, ``structured_content``).
+  For callers who want to branch on it themselves.
 
 The package does NOT depend on Pydantic. A typed-models layer (e.g.
 ``datamodel-code-generator`` over ``tools/list`` schemas) is an
@@ -95,8 +95,8 @@ class Command:
         ``{type: 'object', properties: {}, additionalProperties: false}``
         — the JSON-Schema way of saying "no parameters".
         """
-        # The MCP SDK exposes the field as `inputSchema` on the Tool
-        # model; pulling from the dump preserves that name. Callers who
+        # The cache holds the wire names (`inputSchema`), whatever the SDK
+        # calls the attribute. Callers who
         # want a `pydantic` model can import `mcp.types.Tool` directly.
         return self._meta.get('inputSchema', {})
 
@@ -255,7 +255,7 @@ def _tools_to_dict(listing: ListToolsResult) -> dict[str, dict[str, Any]]:
     None-valued keys dropped so the cache stays small."""
     out: dict[str, dict[str, Any]] = {}
     for tool in listing.tools:
-        dumped = tool.model_dump(exclude_none=True)
+        dumped = tool.model_dump(by_alias=True, exclude_none=True)  # wire names: inputSchema
         # `name` is the key; keep it inside the meta dict too for
         # symmetry with Tool.model_dump's output (callers may want it).
         out[tool.name] = dumped
@@ -272,18 +272,18 @@ def _unwrap_result(name: str, result: CallToolResult) -> Any:
     compatibility with non-acture servers, the fallback returns the
     `content` list verbatim.
     """
-    if result.isError:
+    if result.is_error:
         # `acture-mcp-server` packages errors into `content` as a text
         # block whose payload is the JSON-stringified `CommandError`.
         # Try to parse it; if that fails, surface a generic error.
         code, message, details = _parse_error_payload(result)
         raise ActureError(code, message, command_id=name, details=details)
-    if result.structuredContent is not None:
-        return result.structuredContent
+    if result.structured_content is not None:
+        return result.structured_content
     # No structured content — return the content blocks as-is so the
     # caller can decide how to interpret them. Tools that return only
     # text fall into this branch.
-    return [block.model_dump(exclude_none=True) for block in result.content]
+    return [block.model_dump(by_alias=True, exclude_none=True) for block in result.content]
 
 
 def _parse_error_payload(result: CallToolResult) -> tuple[str, str, Any]:

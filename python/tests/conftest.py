@@ -2,7 +2,7 @@
 ``acture-mcp-server``'s ``tools/list`` and ``tools/call`` shape, plus
 a helper that yields an ``ActureClient`` connected to it.
 
-Using the SDK's in-memory transport (``create_connected_server_and_client_session``)
+Using the SDK's in-memory transport (``InMemoryTransport``)
 instead of a real subprocess keeps tests fast and dependency-free —
 no Node, no built JS bundle, no flaky stdio.
 
@@ -23,11 +23,10 @@ from typing import Any, AsyncIterator, Callable
 
 import pytest
 from mcp.server import Server
-from mcp.shared.memory import create_connected_server_and_client_session
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.client._memory import InMemoryTransport
+from mcp.types import CallToolRequestParams, CallToolResult, ListToolsResult, TextContent, Tool
 
 from acture import ActureClient
-from acture.client import _tools_to_dict  # type: ignore[attr-defined]
 
 
 def make_acture_like_server(
@@ -45,29 +44,23 @@ def make_acture_like_server(
           block whose body is the JSON-stringified ``CommandError``,
           plus ``isError=True``. This mirrors ``formatToolResponse``.
     """
-    server: Server = Server('acture-mcp-server-test')
+    async def _list_tools(ctx: Any, params: Any) -> ListToolsResult:
+        return ListToolsResult(tools=tools)
 
-    @server.list_tools()
-    async def _list_tools() -> list[Tool]:
-        return tools
-
-    @server.call_tool()
-    async def _call_tool(name: str, arguments: dict[str, Any]) -> Any:
-        result = handler(name, arguments)
+    async def _call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
+        result = handler(params.name, params.arguments or {})
         if 'error' in result:
-            err = result['error']
             return CallToolResult(
-                content=[TextContent(type='text', text=json.dumps(err))],
-                isError=True,
+                content=[TextContent(type='text', text=json.dumps(result['error']))],
+                is_error=True,
             )
         value = result['value']
-        structured = value if isinstance(value, dict) else {'value': value}
-        return (
-            [TextContent(type='text', text=json.dumps(value))],
-            structured,
+        return CallToolResult(
+            content=[TextContent(type='text', text=json.dumps(value))],
+            structured_content=value if isinstance(value, dict) else {'value': value},
         )
 
-    return server
+    return Server('acture-mcp-server-test', on_list_tools=_list_tools, on_call_tool=_call_tool)
 
 
 def _echo_tools() -> list[Tool]:
@@ -123,9 +116,8 @@ async def echo_server() -> AsyncIterator[ActureClient]:
     avoids the anyio task-boundary trap when pytest-asyncio shuts down
     fixtures."""
     server = make_acture_like_server(tools=_echo_tools(), handler=_echo_handler)
-    async with create_connected_server_and_client_session(server) as session:
-        listing = await session.list_tools()
-        yield ActureClient(session, _tools_to_dict(listing))
+    async with ActureClient.connect(InMemoryTransport(server)) as client:
+        yield client
 
 
 # Expose `echo_server` to tests as a plain fixture returning the

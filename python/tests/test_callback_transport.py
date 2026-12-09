@@ -10,7 +10,7 @@ from __future__ import annotations
 import anyio
 import pytest
 from mcp.shared.message import SessionMessage
-from mcp.types import JSONRPCMessage
+from mcp.types.jsonrpc import jsonrpc_message_adapter
 
 from acture import ActureClient, ActureError, CallbackTransport
 
@@ -37,7 +37,7 @@ async def _run_page(transport: CallbackTransport, task_group: anyio.abc.TaskGrou
     task_group.start_soon(post_back)
 
     async def send(payload: dict) -> None:
-        await to_server_in.send(SessionMessage(JSONRPCMessage.model_validate(payload)))
+        await to_server_in.send(SessionMessage(jsonrpc_message_adapter.validate_python(payload)))
 
     return send
 

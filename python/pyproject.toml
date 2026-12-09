@@ -24,11 +24,10 @@ classifiers = [
   "Framework :: AsyncIO",
 ]
 dependencies = [
-  # Official Model Context Protocol Python SDK. Pinned to a floor that
-  # ships streamable-HTTP + structuredContent (added in mcp >=1.10).
-  # Below 2: mcp 2 renamed the result fields (isError, structuredContent,
-  # inputSchema) and the streamable-HTTP client this package uses.
-  "mcp >= 1.10, < 2",
+  # Official Model Context Protocol Python SDK, 2.x: its result fields are
+  # snake_case (is_error, structured_content, input_schema). Capped at the next
+  # major, which may rename again.
+  "mcp >= 2, < 3",
 ]
 
 [project.optional-dependencies]
