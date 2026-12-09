@@ -42,6 +42,7 @@ const TYPE_OF: Record<string, (v: unknown) => boolean> = {
   null: (v) => v === null,
 };
 
+const isRef = (v: unknown): boolean => v !== null && typeof v === 'object';
 const own = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
 
 function typeMatches(type: unknown, value: unknown): boolean {
@@ -61,8 +62,8 @@ function compile(pattern: string): RegExp | undefined {
 function problem(value: unknown, prop: Record<string, unknown>): string | undefined {
   const { type, enum: members, minLength, maxLength, pattern } = prop;
   if (type !== undefined && !typeMatches(type, value)) return `expected ${JSON.stringify(type)}`;
-  // Objects and arrays are not compared with the members: a member could equal them deeply.
-  if (Array.isArray(members) && (value === null || typeof value !== 'object') && !members.includes(value))
+  // An object or array is not compared with object members (one could equal it deeply).
+  if (Array.isArray(members) && !(isRef(value) && members.some(isRef)) && !members.includes(value))
     return `expected one of ${JSON.stringify(members)}`;
   if (typeof value !== 'string') return undefined; // the rest are string keywords
   if (typeof minLength === 'number' && [...value].length < minLength) return `expected at least ${minLength} characters`;

@@ -38,6 +38,8 @@ const table: [unknown, boolean][] = [
   [{ ...base, kind: 2 }, true],
   [{ ...base, kind: null }, true],
   [{ ...base, kind: '2' }, false],
+  [{ ...base, kind: {} }, false],
+  [{ ...base, kind: ['a'] }, false],
   [{ ...base, list: [] }, true],
   [{ ...base, list: {} }, false],
   [{ ...base, bag: [] }, false],
