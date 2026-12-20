@@ -123,12 +123,14 @@ This sketch leaves out what the package adds: the per-item `reversalOf`, the `po
     const ask = a.surface === 'confirm' || (!undoAvailable && a.surface !== 'none');
     if (!ask) return null;
     return {
-      // acture already says how many targets are not shown (no confirmNote); an estimate of effects Undo cannot refund is said
+      // acture already says how many targets are not shown (no confirmNote).
+      // advise's estimate, when the context gives one (what Undo will not refund).
       question: a.estimate ? `${verb}? (${a.estimate})` : `${verb}?`,
       confirmLabel: verb, // already holds the count: advise's label would add " (3)" again
       typeToConfirm: a.typeToConfirm,
       // Confirm or Undo, never both; except that the question about hidden targets keeps the Undo
-      // an action one Undo takes back in place would have had, as acture's own question does.
+      // an action one Undo takes back in place would have had (acture's own question keeps it for
+      // every reversal; `manual` is left out on purpose: it cannot be taken back in place).
       thenOffer: hidden > 0 && undoAvailable && (reversal === 'compensating' || reversal === 'deferred'),
     };
   }
