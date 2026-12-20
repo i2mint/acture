@@ -69,6 +69,9 @@ pip install acture  # MCP client facade — Mapping[str, Command] over any actur
 | [`acture-codemods`](packages/codemods) | five research-4 §B.5 codemods (`wrap-handler-with-mutation`, `extract-onclick-to-command`, `redux-action-to-command`, `usestate-mutation-to-command`, `rtk-thunk-to-command`); `--dry-run` + `--json` for agents |
 | [`acture-e2e-playwright`](packages/e2e-playwright) | pure sequence engine (`recordSequence` / `replaySequence` / `replayTest`) + Playwright fixture; substrate for macros + e2e + property tests |
 | [`acture-test-property`](packages/test-property) | fast-check arbitraries over the registry; random `CommandSequence`s replayed end-to-end with invariant assertions |
+| [`acture-a11y`](packages/a11y) | accessibility projections: ARIA props and `aria-keyshortcuts` from a command, a polite live-region announcer for dispatch results |
+| [`acture-capture`](packages/capture) | drive an app through a narrated journey, screenshot before and after each command, emit a manifest (an illustrated manual or narrated video) |
+| [`acture-sandbox`](packages/sandbox) | the isolation seam for extensions: the `ExtensionRunner` port plus an in-process transport |
 | [`eslint-plugin-acture-migration`](packages/eslint-plugin-acture-migration) | `acture/no-stale-wrap-mutation` + `acture/require-param-describe` |
 | [`acture` (PyPI)](python) | thin MCP-client facade — `Mapping[str, Command]` over any `acture-mcp-server`; errors-as-data preserved across the language boundary |
 

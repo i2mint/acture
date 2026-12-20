@@ -103,7 +103,7 @@ Full discussion is in `docs/redesign_takeaways.md` §3 and the `acture-hard-dont
 
 ## Current state (v1.13 — chain end, 2026-05-15)
 
-**19 npm packages live + 1 PyPI package; 489 npm package tests + 41 example tests + 23 Python tests, all green.** Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. The forward plan and full done/not-done tracking live in [`docs/roadmap.md`](docs/roadmap.md); the active handoff lives in [`docs/next_session.md`](docs/next_session.md).
+**The npm packages in the README's table + 1 PyPI package; package, example and Python tests green (counts: see CI).** Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. The forward plan and full done/not-done tracking live in [`docs/roadmap.md`](docs/roadmap.md); the active handoff lives in [`docs/next_session.md`](docs/next_session.md).
 
 - Core: `acture` — registry + dispatcher + when-clause DSL + schema bridge + state-adapter interface. Stays the minimal primitive.
 - State: `acture-state-zustand`, `acture-state-redux`. Both implement `PatchCapableAdapter`.
