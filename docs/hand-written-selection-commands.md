@@ -118,20 +118,22 @@ This sketch leaves out what the package adds: the per-item `reversalOf`, the `po
 
   ```ts
   policy: ({ reversal, count, verb, undoAvailable, hidden, context }) => {
-    const a = advise((context ?? {}) as ActionContext, { reversal, count, verb, unseen: hidden });
-    // A toast with no Undo wired is no Undo at all: ask instead of running silently.
-    const ask = a.surface === 'confirm' || (a.surface === 'toast' && !undoAvailable);
+    const a = advise((context ?? {}) as PresetName | ActionContext, { reversal, count, verb, unseen: hidden });
+    // Without an Undo wired, only 'none' (one cheap item, still in view) may run unasked.
+    const ask = a.surface === 'confirm' || (!undoAvailable && a.surface !== 'none');
     if (!ask) return null;
     return {
-      question: a.confirmNote ? `${verb}? ${a.confirmNote}` : `${verb}?`,
+      question: `${verb}?`, // acture already says how many targets are not shown: no confirmNote
       confirmLabel: verb, // already holds the count: advise's label would add " (3)" again
       typeToConfirm: a.typeToConfirm,
-      thenOffer: false, // confirm or Undo, never both
+      // Confirm or Undo, never both; except that the question about hidden targets keeps the Undo
+      // a reversible action would have had, as acture's own question does.
+      thenOffer: hidden > 0 && undoAvailable && reversal !== 'none',
     };
   }
   ```
 
-  `unseen: hidden` lets `advise` ask first (and, when nothing can take it back, ask for the count to be typed) when some targets are not on screen, and `confirmNote` says how many ("20 of the 37 are not shown now."); both need undo-toast 0.6 (with 0.4, drop `unseen` and the note). It also offers the Undo: `offer: ({ message, undo, count, reversal }) => offerUndo({ message, undo: () => undo().then(() => {}), context: { reversal, count } })`.
+  `unseen: hidden` makes `advise` ask for the count to be typed when some targets are not on screen and nothing can take the action back (acture already asks whenever targets are hidden, and says how many, so `advise`'s `confirmNote` would repeat it). `unseen` is on undo-toast's main branch (0.6, not yet on npm, which has 0.4.1): with 0.4, drop it. It also offers the Undo: `offer: ({ message, undo, count, reversal }) => offerUndo({ message, undo: () => undo().then(() => {}), context: { reversal, count } })`.
 - **acture-undo**: when the action changes local state through a patch-capable adapter, pass `transaction` (it runs `history.transaction(fn)` and resolves to a handle on the entry recorded) and `transactionUndo(entry)` (it undoes that entry only if it is still the last one applied, else returns `'conflict'`; `false` when it cannot yet, e.g. acture-undo's `busy` while another change is in flight, which the toast retries): the whole run is one history entry, and that entry is what the toast offers. Never `() => history.undo()`: after one more edit, it would undo that edit and leave the bulk change. acture-undo ≥1.2 does both: `transaction: (fn, { inDispatch }) => history.transaction(fn, { join: inDispatch })` resolves to the entry, null when nothing was captured (`join` because a selection command's run is inside its own dispatch), `transactionUndo` calling `history.undoEntry(entry)` (acture-undo's README has the snippet, `already-undone` included). Never `history.entries().at(-1)`: when the transaction captured nothing, that is an earlier entry.
 - **Conflicts**: the offered Undo resolves to `{restored, conflicts}`; tell the person when `conflicts > 0` ("2 changed since, left as they are"), or compare-and-set is silent.
 - **zodal**: `Selection` is the design's `@zodal/core` type; `resolve` is `resolveSelection` over the rows (or a server query when the store can run one).
