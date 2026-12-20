@@ -8,7 +8,7 @@ acture is **a place developers (human or AI agent) go to get AI-agentic help bui
 
 It is delivered primarily as **skills, patterns, and codemods**; the `acture-*` npm packages are an **optional accelerator**, not the product. **`docs/positioning.md` is canonical — read it before writing any user-facing text or designing any package or skill.**
 
-Acture is the successor to `wrapex` (npm `command-wrapex`). That name carried migration-only framing that didn't fit acture's scope. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client); the 18 sub-packages publish unscoped as `acture-*` (the `@acture` npm scope was unavailable). The MCP adapter is published as `acture-mcp-server` — the unscoped `acture-mcp` collided with an unrelated project.
+Acture is the successor to `wrapex` (npm `command-wrapex`). That name carried migration-only framing that didn't fit acture's scope. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client); the sub-packages publish unscoped as `acture-*` (the `@acture` npm scope was unavailable). The MCP adapter is published as `acture-mcp-server` — the unscoped `acture-mcp` collided with an unrelated project.
 
 ## Positioning — the two flexibility dimensions
 

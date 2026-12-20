@@ -41,11 +41,11 @@ Python:
 pip install acture  # MCP client facade — Mapping[str, Command] over any acture-mcp-server
 ```
 
-> The 18 sub-packages publish unscoped as `acture-*` — the `@acture` npm scope was unavailable. The MCP adapter is published as `acture-mcp-server` because the unscoped `acture-mcp` collided with an unrelated project. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client).
+> The sub-packages publish unscoped as `acture-*` — the `@acture` npm scope was unavailable. The MCP adapter is published as `acture-mcp-server` because the unscoped `acture-mcp` collided with an unrelated project. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client).
 
 ## Status
 
-**v1.13 — chain end (2026-05-15).** 22 npm packages live + 1 PyPI package (`acture`, the Python MCP client). Test counts: see CI. 26 agent skills + 7 reproducibility docs. Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. See [`docs/roadmap.md`](docs/roadmap.md) for the live status. Of the post-v1 candidates, the state adapters `acture-state-jotai` and `acture-state-valtio` remain; `acture-sandbox` now ships the isolation-only extension seam (the `ExtensionRunner` port + in-process transport), with the real isolating transports still deferred.
+**v1.13 — chain end (2026-05-15).** The npm packages are listed in the table below, plus 1 PyPI package (`acture`, the Python MCP client). Test counts: see CI. Agent skills live in [`.claude/skills/`](.claude/skills), reproducibility docs in [`docs/`](docs). Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. See [`docs/roadmap.md`](docs/roadmap.md) for the live status. Of the post-v1 candidates, the state adapters `acture-state-jotai` and `acture-state-valtio` remain; `acture-sandbox` now ships the isolation-only extension seam (the `ExtensionRunner` port + in-process transport), with the real isolating transports still deferred.
 
 | Package | Role |
 | --- | --- |
