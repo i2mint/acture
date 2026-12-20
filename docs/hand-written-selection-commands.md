@@ -130,7 +130,8 @@ This sketch leaves out what the package adds: the per-item `reversalOf`, the `po
       typeToConfirm: a.typeToConfirm,
       // Confirm or Undo, never both; except that the question about hidden targets keeps the Undo
       // an action one Undo takes back in place would have had (acture's own question keeps it for
-      // every reversal; `manual` is left out on purpose: it cannot be taken back in place).
+      // every reversal, and so it does when this adapter returns null; when this adapter asks,
+      // `manual` is left out on purpose: it cannot be taken back in place).
       thenOffer: hidden > 0 && undoAvailable && (reversal === 'compensating' || reversal === 'deferred'),
     };
   }
