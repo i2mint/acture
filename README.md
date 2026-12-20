@@ -41,11 +41,11 @@ Python:
 pip install acture  # MCP client facade — Mapping[str, Command] over any acture-mcp-server
 ```
 
-> The 18 sub-packages publish unscoped as `acture-*` — the `@acture` npm scope was unavailable. The MCP adapter is published as `acture-mcp-server` because the unscoped `acture-mcp` collided with an unrelated project. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client).
+> The sub-packages publish unscoped as `acture-*` — the `@acture` npm scope was unavailable. The MCP adapter is published as `acture-mcp-server` because the unscoped `acture-mcp` collided with an unrelated project. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client).
 
 ## Status
 
-**v1.13 — chain end (2026-05-15).** 22 npm packages live + 1 PyPI package (`acture`, the Python MCP client). Test counts: see CI. 26 agent skills + 7 reproducibility docs. Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. See [`docs/roadmap.md`](docs/roadmap.md) for the live status. Of the post-v1 candidates, the state adapters `acture-state-jotai` and `acture-state-valtio` remain; `acture-sandbox` now ships the isolation-only extension seam (the `ExtensionRunner` port + in-process transport), with the real isolating transports still deferred.
+**v1.13 — chain end (2026-05-15).** The npm packages are listed in the table below, plus 1 PyPI package (`acture`, the Python MCP client). Test counts: see CI. Agent skills live in [`.claude/skills/`](.claude/skills), reproducibility docs in [`docs/`](docs). Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. See [`docs/roadmap.md`](docs/roadmap.md) for the live status. Of the post-v1 candidates, the state adapters `acture-state-jotai` and `acture-state-valtio` remain; `acture-sandbox` now ships the isolation-only extension seam (the `ExtensionRunner` port + in-process transport), with the real isolating transports still deferred.
 
 | Package | Role |
 | --- | --- |
@@ -69,6 +69,9 @@ pip install acture  # MCP client facade — Mapping[str, Command] over any actur
 | [`acture-codemods`](packages/codemods) | five research-4 §B.5 codemods (`wrap-handler-with-mutation`, `extract-onclick-to-command`, `redux-action-to-command`, `usestate-mutation-to-command`, `rtk-thunk-to-command`); `--dry-run` + `--json` for agents |
 | [`acture-e2e-playwright`](packages/e2e-playwright) | pure sequence engine (`recordSequence` / `replaySequence` / `replayTest`) + Playwright fixture; substrate for macros + e2e + property tests |
 | [`acture-test-property`](packages/test-property) | fast-check arbitraries over the registry; random `CommandSequence`s replayed end-to-end with invariant assertions |
+| [`acture-a11y`](packages/a11y) | accessibility projections: ARIA props and `aria-keyshortcuts` from a command, a polite live-region announcer for dispatch results |
+| [`acture-capture`](packages/capture) | drive an app through a narrated journey, screenshot before and after each command, emit a manifest (an illustrated manual or narrated video) |
+| [`acture-sandbox`](packages/sandbox) | the isolation seam for extensions: the `ExtensionRunner` port plus an in-process transport |
 | [`eslint-plugin-acture-migration`](packages/eslint-plugin-acture-migration) | `acture/no-stale-wrap-mutation` + `acture/require-param-describe` |
 | [`acture` (PyPI)](python) | thin MCP-client facade — `Mapping[str, Command]` over any `acture-mcp-server`; errors-as-data preserved across the language boundary |
 
@@ -79,7 +82,7 @@ Worked examples:
 - [`examples/migration/zustand-wrap/`](examples/migration/zustand-wrap) — strangler-fig path with side-by-side [`before/`](examples/migration/zustand-wrap/before) and [`after/`](examples/migration/zustand-wrap/after) apps; 6 wrapped commands + 2 graduated.
 - [`examples/migration/redux-wrap/`](examples/migration/redux-wrap) — Redux Toolkit cart with `actureMiddleware` end-to-end. UI dispatch + palette dispatch converge on the same store, observed as one stream.
 
-Agent skills live under [`.claude/skills/`](.claude/skills/): 21 `acture-*` (dev / foundation / per-consumer-surface) + 5 `migration-*` (strangler-fig workflow: `migration-diagnose` → `migration-plan` → `migration-scaffold` → `migration-wrap` → `migration-graduate`). Reproducibility references for each major package live under `docs/hand-written-*.md`.
+Agent skills live under [`.claude/skills/`](.claude/skills/): the `acture-*` skills (dev / foundation / per-consumer-surface) + 5 `migration-*` (strangler-fig workflow: `migration-diagnose` → `migration-plan` → `migration-scaffold` → `migration-wrap` → `migration-graduate`). Reproducibility references for each major package live under `docs/hand-written-*.md`.
 
 ### What's new since v1.5
 

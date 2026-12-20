@@ -8,7 +8,7 @@ acture is **a place developers (human or AI agent) go to get AI-agentic help bui
 
 It is delivered primarily as **skills, patterns, and codemods**; the `acture-*` npm packages are an **optional accelerator**, not the product. **`docs/positioning.md` is canonical — read it before writing any user-facing text or designing any package or skill.**
 
-Acture is the successor to `wrapex` (npm `command-wrapex`). That name carried migration-only framing that didn't fit acture's scope. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client); the 18 sub-packages publish unscoped as `acture-*` (the `@acture` npm scope was unavailable). The MCP adapter is published as `acture-mcp-server` — the unscoped `acture-mcp` collided with an unrelated project.
+Acture is the successor to `wrapex` (npm `command-wrapex`). That name carried migration-only framing that didn't fit acture's scope. `acture` is the single namespace on both npm (the core registry) and PyPI (the Python MCP client); the sub-packages publish unscoped as `acture-*` (the `@acture` npm scope was unavailable). The MCP adapter is published as `acture-mcp-server` — the unscoped `acture-mcp` collided with an unrelated project.
 
 ## Positioning — the two flexibility dimensions
 
@@ -97,13 +97,13 @@ Full discussion is in `docs/redesign_takeaways.md` §3 and the `acture-hard-dont
 
 ## What you are *not* doing in this session unless asked
 
-- Shipping `acture-state-jotai`, `acture-state-valtio`, or `acture-sandbox`. These are the three remaining post-v1 candidates; pull-forward requires explicit user direction. (`acture-sandbox` is also gated on a drafted-but-not-launched research-7 prompt — see `docs/research/acture_research_prompts.md`.)
+- Shipping `acture-state-jotai` or `acture-state-valtio`. These are the two remaining post-v1 candidates; pull-forward requires explicit user direction. (`acture-sandbox` has shipped its isolation seam; its isolating transports are still deferred.)
 - Generalizing beyond what `docs/roadmap.md` commits to. For maintainer decisions, YAGNI applies; the rule of three is for acture *users* (per `docs/redesign_takeaways.md` §6).
 - Modifying the central paper (`docs/command_dispatch_journal_article.md`). It is canonical.
 
-## Current state (v1.13 — chain end, 2026-05-15)
+## Current state
 
-**19 npm packages live + 1 PyPI package; 489 npm package tests + 41 example tests + 23 Python tests, all green.** Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. The forward plan and full done/not-done tracking live in [`docs/roadmap.md`](docs/roadmap.md); the active handoff lives in [`docs/next_session.md`](docs/next_session.md).
+**The npm packages in the README's table + 1 PyPI package; package, example and Python tests green (counts: see CI).** Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. The forward plan and full done/not-done tracking live in [`docs/roadmap.md`](docs/roadmap.md); the active handoff lives in [`docs/next_session.md`](docs/next_session.md).
 
 - Core: `acture` — registry + dispatcher + when-clause DSL + schema bridge + state-adapter interface. Stays the minimal primitive.
 - State: `acture-state-zustand`, `acture-state-redux`. Both implement `PatchCapableAdapter`.
@@ -118,7 +118,7 @@ Full discussion is in `docs/redesign_takeaways.md` §3 and the `acture-hard-dont
 
 Hand-written equivalents (the dev-tool-first promise made reproducible) live at `docs/hand-written-{live,registry,command-sequence,telemetry,undo,test-property,python-client,a11y,native-menu}.md` and `docs/ai-codemod-recipe.md`.
 
-Three remaining post-v1 candidates require explicit user direction: `acture-state-jotai`, `acture-state-valtio`, `acture-sandbox`. The last is also gated on `docs/research/acture_research_prompts.md` Prompt 7 (drafted, not launched).
+Two remaining post-v1 candidates require explicit user direction: `acture-state-jotai`, `acture-state-valtio`. `acture-sandbox` ships the isolation seam (the `ExtensionRunner` port + in-process transport); its isolating transports are still deferred.
 
 ## Working rhythm
 

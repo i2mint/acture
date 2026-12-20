@@ -1,7 +1,7 @@
 {
   "name": "acture-palette-react",
   "version": "1.0.2",
-  "description": "acture command palette for React — minimal Phase 1 version. Parameter-free commands only.",
+  "description": "acture command palette for React (on cmdk): parameter-free commands dispatch on selection, parameterized ones through an inline picker chain or a form adapter.",
   "license": "Apache-2.0",
   "author": "Thor Whalen",
   "repository": {

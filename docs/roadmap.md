@@ -10,10 +10,10 @@ Last updated: **2026-07-06** (v1.18 — confirmation gate (HITL) shipped as a pa
 
 ## Status snapshot
 
-- **19 npm packages** in the workspace + **1 PyPI package** (`acture` — graduated this increment from name-reservation placeholder to real Python MCP client). Pending changeset: `acture` (`patch` to drive the version-sync to PyPI).
-- **489 package tests + 41 example tests** (npm) green; +23 Python tests covering the `ActureClient` facade, error unwrapping, transport helpers. All packages and examples build + typecheck; the Python distribution builds + passes `twine check`.
+- **The npm packages** in the workspace (the README's table) + **1 PyPI package** (`acture` — graduated this increment from name-reservation placeholder to real Python MCP client). Pending changeset: `acture` (`patch` to drive the version-sync to PyPI).
+- **Package and example tests** (npm) green, and Python tests covering the `ActureClient` facade, error unwrapping, transport helpers. All packages and examples build + typecheck; the Python distribution builds + passes `twine check`.
 - Canonical positioning is now written down (`docs/positioning.md`) and wired into the skills. **Rule-of-three rescoped** (`docs/redesign_takeaways.md` §6): the soft heuristic applies to acture *users* deciding when to formalize a command, not to acture *maintainers* deciding what to ship.
-- **27 skills** (+1 this increment): consumer-surface skills — palette / hotkeys (now incl. end-user customization) / MCP / AI / **`acture-ai-assistant`** (app-operating assistant) / macros / e2e / telemetry / undo / test-property / python — plus dev / foundation / greenfield / dotnet / php / extensions `acture-*` skills and 5 `migration-*`.
+- **Skills** (in `.claude/skills/`): consumer-surface skills — palette / hotkeys (now incl. end-user customization) / MCP / AI / **`acture-ai-assistant`** (app-operating assistant) / macros / e2e / telemetry / undo / test-property / python — plus dev / foundation / greenfield / dotnet / php / extensions `acture-*` skills and 5 `migration-*`.
 - Ten reproducibility / recipe docs: `hand-written-registry.md`, `hand-written-command-sequence.md`, `hand-written-telemetry.md`, `hand-written-undo.md`, `hand-written-test-property.md`, `hand-written-python-client.md`, **`hand-written-keymap-override.md`**, **`hand-written-view-registry.md`**, **`hand-written-assistant-runtime.md`**, and `ai-codemod-recipe.md`.
 
 ---
