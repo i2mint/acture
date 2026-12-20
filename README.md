@@ -82,7 +82,7 @@ Worked examples:
 - [`examples/migration/zustand-wrap/`](examples/migration/zustand-wrap) — strangler-fig path with side-by-side [`before/`](examples/migration/zustand-wrap/before) and [`after/`](examples/migration/zustand-wrap/after) apps; 6 wrapped commands + 2 graduated.
 - [`examples/migration/redux-wrap/`](examples/migration/redux-wrap) — Redux Toolkit cart with `actureMiddleware` end-to-end. UI dispatch + palette dispatch converge on the same store, observed as one stream.
 
-Agent skills live under [`.claude/skills/`](.claude/skills/): 21 `acture-*` (dev / foundation / per-consumer-surface) + 5 `migration-*` (strangler-fig workflow: `migration-diagnose` → `migration-plan` → `migration-scaffold` → `migration-wrap` → `migration-graduate`). Reproducibility references for each major package live under `docs/hand-written-*.md`.
+Agent skills live under [`.claude/skills/`](.claude/skills/): the `acture-*` skills (dev / foundation / per-consumer-surface) + 5 `migration-*` (strangler-fig workflow: `migration-diagnose` → `migration-plan` → `migration-scaffold` → `migration-wrap` → `migration-graduate`). Reproducibility references for each major package live under `docs/hand-written-*.md`.
 
 ### What's new since v1.5
 
