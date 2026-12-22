@@ -97,6 +97,7 @@ A user trigger inherits the developer binding's `source`, `params` and gate sett
 ## Feedback, telemetry, the clutch
 
 - `onEvent(event, decisions)` sees every detection and what it fired: drive a "heard: next" indicator, collect a trace, calibrate thresholds.
+- `calibrate(trace, { bindings, targetFaPerHour, durationMs })` turns such a trace (or a list of them), recorded while nobody gave a command, into `tuning` entries that raise the thresholds of words that fire too often. It replays the trace through the same gate, and says when the recording is too short to mean the target.
 - `onDispatched(cmd, result, decision)` sees each dispatch result (errors as data).
 - Commands keep their `when` clauses, evaluated against `contextProvider()`. That is the clutch: bind a wake word to a command that sets `armed` in your state, and give risky commands `when: 'armed'`.
 

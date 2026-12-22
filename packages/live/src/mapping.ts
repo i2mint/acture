@@ -307,8 +307,7 @@ export function createLiveMapper(
     const key = `${i}\u0000${label}\u0000${source}`;
     let p = params.get(key);
     if (p) return p;
-    const forLabel = tuning.filter((t) => t.label === label && (t.source === undefined || t.source === source));
-    forLabel.sort((a, b) => Number(a.source !== undefined) - Number(b.source !== undefined));
+    const forLabel = tuningFor(tuning, label, source);
     const layers: GateOptions[] = [DEFAULT_GATE, options.gate ?? {}, gateOf(resolved[i]!), ...forLabel.map(gateOf)];
     const pick = <K extends keyof GateOptions>(k: K): GateOptions[K] =>
       layers.reduce<GateOptions[K]>((acc, l) => (l[k] !== undefined ? l[k] : acc), undefined);
@@ -395,11 +394,18 @@ export function createLiveMapper(
   return Object.assign(step, { bindings: resolved, reset });
 }
 
+/** The tuning entries for a label of a source, in the order they apply: a source-specific one wins. */
+export function tuningFor(tuning: readonly LiveTuning[], label: string, source: string): LiveTuning[] {
+  return tuning
+    .filter((t) => t.label === label && (t.source === undefined || t.source === source))
+    .sort((a, b) => Number(a.source !== undefined) - Number(b.source !== undefined));
+}
+
 /** The valid gate settings of a binding or tuning entry, without its other
  *  fields: scores must be numbers in [0, 1], times finite numbers >= 0.
  *  Anything else (a `null` from JSON, a string) is dropped, so it falls back
  *  to the next layer instead of opening the gate. */
-function gateOf(o: GateOptions): GateOptions {
+export function gateOf(o: GateOptions): GateOptions {
   const score = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : undefined);
   const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
   const out: { -readonly [K in keyof GateOptions]: GateOptions[K] } = {};
