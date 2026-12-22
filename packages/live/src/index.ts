@@ -51,3 +51,6 @@ export type {
   UserLiveMap,
   LiveDecision,
 } from './types.js';
+
+export { calibrate } from './calibrate.js';
+export type { Calibration, CalibrateOptions, LabelCalibration } from './calibrate.js';
