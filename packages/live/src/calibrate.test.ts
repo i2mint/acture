@@ -53,19 +53,59 @@ describe('calibrate', () => {
     expect(tuning).toEqual([{ label: 'stop', source: 'voice', minScore: 0.83, cooldownMs: 5 }]);
   });
 
+  it('reads tuning in the order the gate does: the source’s own entry wins', () => {
+    const own = { label: 'next', source: 'voice', minScore: 0.5 };
+    const general = { label: 'next', minScore: 0.9 };
+    for (const tuning of [[own, general], [general, own]]) {
+      expect(run(spaced('next', [0.55, 0.62, 0.7]), { userMap: { version: 1, tuning } }).tuning[0]!.minScore).toBe(0.63);
+    }
+  });
+
+  it('never loosens the stricter of two bindings on one label', () => {
+    const two: LiveBinding[] = [{ on: 'next', command: 'a' }, { on: 'next', command: 'b', minScore: 0.9 }];
+    expect(run(spaced('next', [0.55, 0.6, 0.65]), { bindings: two }).tuning[0]!.minScore).toBe(0.9);
+  });
+
+  it('counts under the app’s gate and the user’s own triggers', () => {
+    expect(run(spaced('next', [0.55, 0.6]), { gate: { minScore: 0.7 } })).toMatchObject({ tuning: [], labels: [{ fired: 0 }] });
+    expect(run(spaced('next', [0.75, 0.8]), { gate: { minScore: 0.7 } }).tuning[0]!.minScore).toBe(0.76);
+    const userMap: UserLiveMap = { version: 1, overrides: { 'routine.next': { kind: 'replace', triggers: [{ on: 'vai' }] } } };
+    expect(run([...spaced('next', [0.9, 0.9]), ...spaced('vai', [0.55, 0.6])], { userMap }).tuning).toEqual([{ label: 'vai', source: 'voice', minScore: 0.56 }]);
+  });
+
+  it('counts every firing, also ones the app would fold into one command', () => {
+    const quick: LiveBinding[] = [{ on: 'next', command: 'a', cooldownMs: 0, graceMs: 0 }];
+    expect(run([at('next', 0.9, 0), at('next', 0.9, 100)], { bindings: quick }).labels[0]!.fired).toBe(2);
+  });
+
+  it('keeps a setting of the user’s for every source out of the source’s entry', () => {
+    const userMap: UserLiveMap = { version: 1, tuning: [{ label: 'next', cooldownMs: 5 }] };
+    expect(run(spaced('next', [0.55, 0.6]), { userMap }).tuning).toEqual([{ label: 'next', source: 'voice', minScore: 0.56 }]);
+  });
+
+  it('replays each recording on its own, and refuses two joined into one', () => {
+    const early = [at('next', 0.55, 3 * HOUR)];
+    const later = spaced('next', [0.9, 0.9, 0.9, 0.9, 0.9]);
+    const result = calibrate([early, later], { bindings, targetFaPerHour: 0.5, durationMs: 6 * HOUR });
+    expect(result.labels[0]!.fired).toBe(6);
+    expect(result.tuning[0]!.minScore).toBe(0.91);
+    expect(() => run([...early, ...later])).toThrow('its own list');
+    expect(() => run([at('next', 0.9, 30_000), at('next', 0.9, 0)])).not.toThrow(); // a late report
+  });
+
   it('says so when no threshold is enough', () => {
     const result = run(spaced('next', [1, 1, 1]));
     expect(result).toMatchObject({ tuning: [], labels: [{ fired: 3, firedAfter: 3, met: false }] });
   });
 
   it('says whether the trace is long enough to mean the target', () => {
-    expect(run([], { durationMs: HOUR }).enoughAudio).toBe(false);
+    expect(run([], { durationMs: 2.9 * HOUR }).enoughAudio).toBe(false);
     expect(run([], { durationMs: 3 * HOUR }).enoughAudio).toBe(true);
     expect(run([], { targetFaPerHour: 0, durationMs: 100 * HOUR }).enoughAudio).toBe(false);
   });
 
   it('refuses numbers that mean nothing', () => {
-    for (const bad of [{ targetFaPerHour: -1 }, { targetFaPerHour: NaN }, { durationMs: 0 }, { durationMs: Infinity }, { step: 0 }]) {
+    for (const bad of [{ targetFaPerHour: -1 }, { targetFaPerHour: NaN }, { durationMs: 0 }, { durationMs: Infinity }, { step: 0 }, { step: 0.0001 }]) {
       expect(() => run([], bad)).toThrow(RangeError);
     }
   });
