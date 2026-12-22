@@ -15,7 +15,7 @@ export interface JsonlStore<T> extends ResultStore<T> {
 /** How a line this store writes begins: what tells a line cut short from a file that was never ours. */
 const LINE_HEAD = '{"key":"';
 
-/** One writing queue per file, shared by every store on it. */
+/** One writing queue per resolved path, shared by every store on it (a symlink counts as another path). */
 const files = new Map<string, { queue: Promise<unknown>; checked: boolean }>();
 
 /**

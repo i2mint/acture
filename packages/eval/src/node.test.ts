@@ -67,13 +67,14 @@ describe('jsonlStore', () => {
   it('mends a line cut short after it has already written, whatever order the record had', async () => {
     const store = jsonlStore(path);
     await store.append({ value: 1, key: 'a' });
+    expect(await readFile(path, 'utf8')).toBe(line('a')); // the key first, however the record was written
     await writeFile(path, `${line('a')}{"ke`);
     await store.append({ key: 'b', value: 1 });
     expect(await readFile(path, 'utf8')).toBe(line('a') + line('b'));
   });
 
   it('keeps large records whole when two stores write one file', async () => {
-    const [one, two] = [jsonlStore<string>(path), jsonlStore<string>(join(dir, 'deep', '..', 'deep', 'results.jsonl'))];
+    const [one, two] = [jsonlStore<string>(path), jsonlStore<string>(`${dir}/deep/../deep/results.jsonl`)];
     const big = 'x'.repeat(1_500_000);
     await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((key, i) => (i % 2 ? two : one).append({ key, value: big })));
     expect((await one.records()).map((r) => r.key)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
