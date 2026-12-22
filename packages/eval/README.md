@@ -41,4 +41,12 @@ const table = meanBy(
 - **`replayBackend`** dispatches the calls of a recorded run again on a fresh app, so a change to a command or to a score is checked without calling a model. It cannot show what the model would have done differently.
 - **`scoreCalls`** counts matched, extra, unknown, invalid, failed and missing calls. `callCost` weighs them by costs you state, and `meanBy` averages any metrics per arm.
 
-A backend is any `(evalCase) => Promise<RunOutput>`, and a store is `{ keys, append }`. Backends that call a model and a store on disk are not here yet; see [acture#129](https://github.com/i2mint/acture/issues/129). This package is private until its first release.
+A backend is any `(evalCase) => Promise<RunOutput>`, and a store is `{ keys, append }`. To keep results on disk, so that a stopped or killed run goes on from where it was:
+
+```ts
+import { jsonlStore } from 'acture-eval/node';
+
+const store = jsonlStore<Row>('results/garden.jsonl'); // one record per line; `await store.records()` reads them
+```
+
+Backends that call a model are not here yet; see [acture#129](https://github.com/i2mint/acture/issues/129). This package is private until its first release.
