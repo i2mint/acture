@@ -54,6 +54,36 @@ describe('jsonlStore', () => {
     await expect(jsonlStore(path).keys()).rejects.toThrow('line 2');
   });
 
+  it('leaves a file that is not a results file as it is', async () => {
+    for (const [i, content] of ['my notes', '{"precious":[1,2,3]}', 'my notes\n', '[\n  1\n]'].entries()) {
+      const other = join(dir, `other-${i}.json`);
+      await writeFile(other, content);
+      await expect(jsonlStore(other).keys()).rejects.toThrow('not a result record');
+      await expect(jsonlStore(other).append({ key: 'a', value: 1 })).rejects.toThrow('not a result record');
+      expect(await readFile(other, 'utf8')).toBe(content);
+    }
+  });
+
+  it('mends a line cut short after it has already written, whatever order the record had', async () => {
+    const store = jsonlStore(path);
+    await store.append({ value: 1, key: 'a' });
+    await writeFile(path, `${line('a')}{"ke`);
+    await store.append({ key: 'b', value: 1 });
+    expect(await readFile(path, 'utf8')).toBe(line('a') + line('b'));
+  });
+
+  it('keeps large records whole when two stores write one file', async () => {
+    const [one, two] = [jsonlStore<string>(path), jsonlStore<string>(join(dir, 'deep', '..', 'deep', 'results.jsonl'))];
+    const big = 'x'.repeat(1_500_000);
+    await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((key, i) => (i % 2 ? two : one).append({ key, value: big })));
+    expect((await one.records()).map((r) => r.key)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('refuses a key that is not a string', async () => {
+    await expect(jsonlStore(path).append({ key: 7 as unknown as string, value: 1 })).rejects.toThrow(TypeError);
+    expect(await jsonlStore(path).keys()).toEqual(new Set());
+  });
+
   it('goes on writing after a value JSON cannot hold', async () => {
     const store = jsonlStore<unknown>(path);
     await expect(store.append({ key: 'a', value: 1n })).rejects.toThrow(TypeError);
