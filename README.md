@@ -45,7 +45,7 @@ pip install acture  # MCP client facade — Mapping[str, Command] over any actur
 
 ## Status
 
-**v1.13 — chain end (2026-05-15).** The npm packages are listed in the table below, plus 1 PyPI package (`acture`, the Python MCP client). Test counts: see CI. Agent skills live in [`.claude/skills/`](.claude/skills), reproducibility docs in [`docs/`](docs). Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. See [`docs/roadmap.md`](docs/roadmap.md) for the live status. Of the post-v1 candidates, the state adapters `acture-state-jotai` and `acture-state-valtio` remain; `acture-sandbox` now ships the isolation-only extension seam (the `ExtensionRunner` port + in-process transport), with the real isolating transports still deferred.
+The npm packages are listed in the table below, plus one PyPI package (`acture`, the Python MCP client). Versions are on npm. Test counts: see CI. Agent skills live in [`.claude/skills/`](.claude/skills), reproducibility docs in [`docs/`](docs). Phases 0–4 of the original v1 plan are complete; work since has been small, tracked increments. See [`docs/roadmap.md`](docs/roadmap.md) for the live status. Of the post-v1 candidates, the state adapters `acture-state-jotai` and `acture-state-valtio` remain; `acture-sandbox` now ships the isolation-only extension seam (the `ExtensionRunner` port + in-process transport), with the real isolating transports still deferred.
 
 | Package | Role |
 | --- | --- |
@@ -84,7 +84,9 @@ Worked examples:
 
 Agent skills live under [`.claude/skills/`](.claude/skills/): the `acture-*` skills (dev / foundation / per-consumer-surface) + 5 `migration-*` (strangler-fig workflow: `migration-diagnose` → `migration-plan` → `migration-scaffold` → `migration-wrap` → `migration-graduate`). Reproducibility references for each major package live under `docs/hand-written-*.md`.
 
-### What's new since v1.5
+### What v1.5 to v1.13 brought
+
+Increments up to v1.19 are in [`docs/roadmap.md`](docs/roadmap.md); each package's releases are on npm.
 
 - **v1.13** — `acture` on PyPI graduated from name-reservation placeholder to a real thin MCP-client facade per research-6. `ActureClient` (a `Mapping[str, Command]`), `Command`, `ActureError`, `stdio_transport` / `http_transport`. Cross-language semver is lockstep (driven by `scripts/sync-python-version.mjs`).
 - **v1.12** — `acture-test-property`. fast-check arbitraries; random `CommandSequence`s replayed through the v1.7 sequence engine; invariants asserted end-of-sequence; shrunk counter-examples replayable verbatim.
