@@ -13,10 +13,12 @@ export type ToolNamer = (commandId: string) => string;
 export interface Arm {
   readonly id: string;
   readonly label?: string;
-  /** Ids from the app's registry. Omitted: what `registry.list()` shows
-   *  (stable commands). `'all'`: every tier but internal. */
+  /** Ids from the app's registry. Omitted: what the adapters show by default
+   *  (stable commands whose `when` is not a function). `'all'`: everything but
+   *  internal commands. */
   readonly commands?: readonly string[] | 'all';
-  /** Commands this arm adds to the app's own. */
+  /** Commands this arm adds. One with the id of a command the arm leaves out
+   *  stands in for it, which is how to try a changed version. */
   readonly extra?: readonly AnyCommandRecord[];
   /** Replaces the base system prompt for this arm. */
   readonly prompt?: (toolName: ToolNamer) => string;
@@ -33,16 +35,26 @@ export interface EvalCase {
   readonly system: (toolName: ToolNamer) => string;
 }
 
+/** What opening the app may depend on. Plain data, so a backend can hand it to
+ *  another process. */
+export interface CaseInfo {
+  readonly id: string;
+  readonly request: string;
+  readonly armId: string;
+  readonly trial: number;
+}
+
 /** Tokens a run used. */
 export interface Usage {
   readonly inputTokens: number;
   readonly outputTokens: number;
 }
 
-/** A tool call as the model wrote it. */
+/** A tool call, as it reached the app. */
 export interface RecordedCall {
   /** The tool name the model used, right or wrong. */
   readonly name: string;
+  /** The arguments, after any clean-up the adapter does. Absent means `{}`. */
   readonly input?: unknown;
 }
 
@@ -82,7 +94,7 @@ export interface CaseSession<S = undefined> {
 }
 
 /** Opens the app for a case. Return a fresh one each time: cases run side by side. */
-export type OpenCase<S = undefined> = (evalCase: EvalCase) => CaseSession<S> | Promise<CaseSession<S>>;
+export type OpenCase<S = undefined> = (info: CaseInfo) => CaseSession<S> | Promise<CaseSession<S>>;
 
 /** The seam: how a case is put to a model. */
 export type RunBackend<S = undefined> = (evalCase: EvalCase) => Promise<RunOutput<S>>;

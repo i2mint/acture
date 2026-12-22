@@ -8,6 +8,7 @@
 
 export type {
   Arm,
+  CaseInfo,
   CaseSession,
   EvalCase,
   OpenCase,

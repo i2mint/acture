@@ -45,7 +45,7 @@ export function scoreCalls(calls: readonly ToolCall[], expected: readonly Expect
   score.matched = countPairs(
     expected,
     succeeded,
-    (want, call) => want.command === call.commandId && contains(call.input, want.input),
+    (want, call) => want.command === call.commandId && contains(call.input ?? {}, want.input),
   );
   score.extra = succeeded.length - score.matched;
   score.missing = expected.length - score.matched;
@@ -78,6 +78,11 @@ export function meanBy<R, M extends Record<string, number>>(
   const sorted = [...groups].sort(([a], [b]) => (a < b ? -1 : 1));
   return sorted.map(([group, metrics]) => {
     const names = Object.keys(metrics[0]!);
+    for (const m of metrics) {
+      if (Object.keys(m).length !== names.length || !names.every((name) => Object.hasOwn(m, name))) {
+        throw new Error(`Rows of group "${group}" do not have the same metrics`);
+      }
+    }
     const mean = Object.fromEntries(
       names.map((name) => [name, metrics.reduce((sum, m) => sum + m[name]!, 0) / metrics.length]),
     ) as M;

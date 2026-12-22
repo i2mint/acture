@@ -6,45 +6,76 @@
  * an arm names that the model would not see is an error.
  */
 
-import { commandIdToToolName, createRegistry } from 'acture';
-import type { CreateRegistryOptions, Registry } from 'acture';
+import { commandIdToToolName, isFunctionWhen } from 'acture';
+import type { Registry } from 'acture';
 import type { Arm, EvalCase } from './types.js';
 
 /**
- * The registry an arm's model works with: exactly the arm's tools. The source
- * registry is left as it was.
+ * The registry an arm's model works with: exactly the arm's commands, as a
+ * fixed view over the app's own registry. Dispatches go through the app's
+ * registry, so what the app wrapped around it (undo, telemetry) still runs,
+ * and its handlers can still reach commands the arm leaves out.
+ *
+ * `source` is changed: the arm's extras are registered on it, in place of a
+ * command of the same id the arm leaves out. Open a fresh one per case.
  *
  * Throws when the arm names a command the registry does not have, names one
- * twice, or names an internal one (no adapter shows those to a model), and
- * when two commands would get the same tool name.
+ * twice, or names an internal one, and when two commands would get the same
+ * tool name.
  *
- * `options` are the source registry's own, needed only when it was created
- * with a `defaultTier`.
+ * A backend must show the model all of it. The adapters leave some commands
+ * out by default, so pass them `tiers: 'all', excludeFunctionWhen: false`.
  */
-export function armRegistry(source: Registry, arm: Arm, options?: CreateRegistryOptions): Registry {
+export function armRegistry(source: Registry, arm: Arm): Registry {
   const { commands, extra = [] } = arm;
-  const known = () => source.list({ tiers: 'all' }).map((c) => c.id).join(', ') || '(none)';
-  const chosen =
-    commands === undefined
-      ? source.list()
-      : commands === 'all'
-        ? source.list({ tiers: 'all' })
-        : commands.map((id) => {
-            const command = source.get(id);
-            if (!command) throw new Error(`Arm "${arm.id}": no command "${id}". Known: ${known()}`);
-            return command;
-          });
+  const fail = (why: string) => new Error(`Arm "${arm.id}": ${why}`);
+  const showable = new Set(idsOf(source.list({ tiers: 'all' })));
 
-  const registry = createRegistry({ ...options, strictDuplicates: true });
-  registry.registerAll([...chosen, ...extra]);
-
-  const shown = new Set(registry.list({ tiers: 'all' }).map((c) => c.id));
-  for (const { id } of [...chosen, ...extra]) {
-    if (!shown.has(id)) throw new Error(`Arm "${arm.id}": "${id}" is internal, so a model never sees it`);
+  const chosen = new Set<string>();
+  const choose = (id: string) => {
+    if (chosen.has(id)) throw fail(`"${id}" is there twice`);
+    chosen.add(id);
+  };
+  if (commands === undefined) source.list().filter((c) => !isFunctionWhen(c.when)).forEach((c) => choose(c.id));
+  else if (commands === 'all') showable.forEach(choose);
+  else {
+    for (const id of commands) {
+      if (!source.has(id)) throw fail(`no command "${id}". Known: ${[...showable].join(', ') || '(none)'}`);
+      if (!showable.has(id)) throw fail(`"${id}" is internal, so a model never sees it`);
+      choose(id);
+    }
   }
-  toolIds(registry);
-  return registry;
+  idsOf(extra).forEach(choose);
+  for (const command of extra) {
+    source.unregister(command.id);
+    source.register(command);
+    if (!idsOf(source.list({ tiers: 'all' })).includes(command.id)) {
+      throw fail(`"${command.id}" is internal, so a model never sees it`);
+    }
+  }
+
+  const fixed = (): never => {
+    throw fail('its registry is a fixed view; change the arm instead');
+  };
+  const view: Registry = {
+    register: fixed,
+    registerAll: fixed,
+    unregister: fixed,
+    get: (id) => (chosen.has(id) ? source.get(id) : undefined),
+    has: (id) => chosen.has(id) && source.has(id),
+    list: (options) => source.list(options).filter((c) => chosen.has(c.id)),
+    size: () => [...chosen].filter((id) => source.has(id)).length,
+    dispatch: async (id, params, ctx, options) =>
+      chosen.has(id)
+        ? source.dispatch(id, params, ctx, options)
+        : { ok: false, error: { code: 'unknown_command', message: `The arm has no command "${id}"` } },
+    onCommandsChanged: (listener) => source.onCommandsChanged(listener),
+  };
+  toolIds(view);
+  return view;
 }
+
+const idsOf = (commands: readonly { readonly id: string }[]) => commands.map((c) => c.id);
 
 /** Tool name to command id, for every command of an arm's registry. */
 export function toolIds(registry: Registry): ReadonlyMap<string, string> {

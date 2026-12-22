@@ -34,7 +34,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "peerDependencies": {
-    "acture": "^1.0.0"
+    "acture": "^1.3.0"
   },
   "devDependencies": {
     "acture": "workspace:*",

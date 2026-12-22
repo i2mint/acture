@@ -15,6 +15,7 @@ export interface EvalRecord<T> {
 export interface ResultStore<T> {
   /** The keys already held; those cases are skipped. */
   keys(): Promise<ReadonlySet<string>>;
+  /** Called for several cases at once, up to the run's `concurrency`. */
   append(record: EvalRecord<T>): Promise<void>;
 }
 
@@ -42,16 +43,18 @@ export interface RunCasesOptions<T, C extends EvalCase = EvalCase> {
   run: (evalCase: C) => Promise<T>;
   store: ResultStore<T>;
   /** Names a case in the store. Must be unique and stay the same between runs.
-   *  Default: {@link defaultCaseKey}. */
+   *  Default: {@link defaultCaseKey}, which knows an arm by its id only: give a
+   *  changed arm a new id, or its old results are kept. */
   caseKey?: (evalCase: C) => string;
   /** Cases in flight at once. Default 4. */
   concurrency?: number;
-  /** Start at most this many cases in this call. */
+  /** Start at most this many cases in this call. Cases are taken in order, so
+   *  ones that always fail come up again each time. */
   limit?: number;
   /** Asked before each case starts; a string stops the run and is the reason.
    *  Cases in flight still finish and are kept. */
   shouldStop?: (progress: Progress) => string | undefined | Promise<string | undefined>;
-  onRecord?: (record: EvalRecord<T>, evalCase: C) => void;
+  onRecord?: (record: EvalRecord<T>, evalCase: C) => void | Promise<void>;
 }
 
 export interface RunSummary {
@@ -112,7 +115,7 @@ export async function runCases<T, C extends EvalCase = EvalCase>(options: RunCas
     const record = { key, value };
     await store.append(record);
     done += 1;
-    onRecord?.(record, evalCase);
+    await onRecord?.(record, evalCase);
   }
 
   async function worker(): Promise<void> {

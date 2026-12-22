@@ -67,18 +67,17 @@ describe('armRegistry', () => {
     expect(idsOf(armRegistry(registry, { id: 'a', commands: [] }))).toEqual([]);
   });
 
-  it('adds extras and leaves the source registry alone', () => {
+  it('adds extras', () => {
     const { registry } = openGarden();
     const extra = [defineCommand({ id: 'plot.plantMany', title: 'Plant many', execute: () => ok(undefined) })];
     expect(idsOf(armRegistry(registry, { id: 'a', commands: ['plot.list'], extra }))).toEqual(['plot.list', 'plot.plantMany']);
-    expect(registry.has('plot.plantMany')).toBe(false);
   });
 
   it('refuses an unknown, an internal and a repeated command', () => {
     const { registry } = openGarden();
     expect(() => armRegistry(registry, { id: 'a', commands: ['plot.dig'] })).toThrow(/"a".*"plot.dig".*plot.plant/);
     expect(() => armRegistry(registry, { id: 'a', commands: ['plot.reset'] })).toThrow(/internal/);
-    expect(() => armRegistry(registry, { id: 'a', commands: ['plot.list', 'plot.list'] })).toThrow(/already registered/);
+    expect(() => armRegistry(registry, { id: 'a', commands: ['plot.list', 'plot.list'] })).toThrow(/there twice/);
   });
 
   it('refuses two commands with one tool name', () => {
@@ -89,8 +88,39 @@ describe('armRegistry', () => {
 
   it('honours the default tier of the source registry', () => {
     const source = createRegistry({ defaultTier: 'internal' });
-    source.register(defineCommand({ id: 'x.hidden', title: 'Hidden', execute: () => ok(undefined) }));
-    expect(() => armRegistry(source, { id: 'a', commands: ['x.hidden'] }, { defaultTier: 'internal' })).toThrow(/internal/);
+    const hidden = defineCommand({ id: 'x.hidden', title: 'Hidden', execute: () => ok(undefined) });
+    expect(() => armRegistry(source, { id: 'a', extra: [hidden] })).toThrow(/internal/);
+    expect(() => armRegistry(source, { id: 'a', commands: ['x.hidden'] })).toThrow(/internal/);
+  });
+
+  it('leaves out a function `when` unless it is asked for, as the adapters do', () => {
+    const { registry } = openGarden();
+    registry.register(defineCommand({ id: 'plot.rake', title: 'Rake', when: () => true, execute: () => ok(undefined) }));
+    expect(idsOf(armRegistry(registry, { id: 'a' }))).not.toContain('plot.rake');
+    expect(idsOf(armRegistry(registry, { id: 'a', commands: ['plot.rake'] }))).toEqual(['plot.rake']);
+  });
+
+  it('dispatches through the app, wrappers included, and only for its own commands', async () => {
+    const { registry } = openGarden();
+    const log: string[] = [];
+    const inner = registry.dispatch;
+    registry.dispatch = (id, ...rest) => {
+      log.push(id);
+      return inner(id, ...rest);
+    };
+    const view = armRegistry(registry, { id: 'a', commands: ['plot.list'] });
+    expect(await view.dispatch('plot.list')).toMatchObject({ ok: true });
+    expect(await view.dispatch('plot.graft')).toMatchObject({ ok: false, error: { code: 'unknown_command' } });
+    expect(log).toEqual(['plot.list']);
+    expect([view.size(), view.has('plot.graft'), view.get('plot.graft')]).toEqual([1, false, undefined]);
+    expect(() => view.unregister('plot.list')).toThrow(/fixed view/);
+  });
+
+  it('lets an extra stand in for a command the arm leaves out, not for one it has', async () => {
+    const extra = [defineCommand({ id: 'plot.list', title: 'List, changed', execute: () => ok('changed') })];
+    const view = armRegistry(openGarden().registry, { id: 'a', commands: ['plot.plant'], extra });
+    expect(await view.dispatch('plot.list')).toMatchObject({ value: 'changed' });
+    expect(() => armRegistry(openGarden().registry, { id: 'a', extra })).toThrow(/"plot.list" is there twice/);
   });
 });
 
@@ -169,6 +199,12 @@ describe('runCases', () => {
     expect(ran).toBeLessThanOrEqual(2);
   });
 
+  it('ends the run when an async onRecord fails', async () => {
+    const onRecord = async () => Promise.reject(new Error('no disk'));
+    const options = { cases: casesFor(3), run: async () => 0, store: memoryStore<number>(), onRecord };
+    await expect(runCases(options)).rejects.toThrow('no disk');
+  });
+
   it('refuses shared keys and settings that would run nothing', async () => {
     const run = async () => 0;
     const [c] = casesFor(1);
@@ -244,6 +280,29 @@ describe('replayBackend', () => {
     expect((await run(casesFor(1)[0]!)).calls.map((c) => c.result.ok)).toEqual([false, true, true]);
   });
 
+  it('opens the app with plain data, and gives a call without input an empty one', async () => {
+    const infos: unknown[] = [];
+    const given: unknown[] = [];
+    const open = (info: unknown) => {
+      infos.push(info);
+      const registry = createRegistry();
+      registry.register(
+        defineCommand({
+          id: 'a.look',
+          title: 'Look',
+          params: { safeParse: (data: unknown) => (given.push(data), { success: true as const, data }) },
+          execute: () => ok(undefined),
+        }),
+      );
+      return { registry, state: () => undefined };
+    };
+    const seen: Transcript = { reply: '', turns: 1, calls: [{ name: 'a_look' }] };
+    const output = await replayBackend({ transcriptOf: () => seen, open })(casesFor(1)[0]!);
+    expect(infos).toEqual([{ id: 'r0', request: 'do 0', armId: 'base', trial: 0 }]);
+    expect(given).toEqual([{}]);
+    expect(scoreCalls(output.calls, [{ command: 'a.look', input: {} }])).toMatchObject({ matched: 1, missing: 0 });
+  });
+
   it('fails a case that has no transcript', async () => {
     const run = replayBackend({ transcriptOf: () => undefined, open: openGarden });
     const summary = await runCases({ cases: casesFor(1), run, store: memoryStore() });
@@ -311,6 +370,12 @@ describe('scores', () => {
       { group: 'noList', n: 2, mean: { cost: 3.5 } },
     ]);
   });
+});
+
+it('meanBy refuses rows with different metrics', () => {
+  const rows: Record<string, number>[] = [{ x: 1 }, { x: 1, y: 2 }];
+  expect(() => meanBy(rows, () => 'g', (r) => r)).toThrow(/same metrics/);
+  expect(() => meanBy([...rows].reverse(), () => 'g', (r) => r)).toThrow(/same metrics/);
 });
 
 it('toolIds has no names of its own', () => {
