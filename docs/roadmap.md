@@ -4,15 +4,15 @@ The live forward-planning surface. `docs/v1_plan.md` and `docs/implementation_pl
 
 **How work proceeds:** phases are over. Work is small, tracked increments. Each picks one or two items from "Next" or "Deferred", ships them, updates this file, and replaces `docs/next_session.md` with the following handoff.
 
-Last updated: **2026-07-06** (v1.18 — confirmation gate (HITL) shipped as a pattern; the "operate my app" story is now complete).
+The increments under "Done" are a log, in order: each says what was true when it shipped. The versions on npm and the packages' changelogs say what is released.
 
 ---
 
 ## Status snapshot
 
-- **The npm packages** in the workspace (the README's table) + **1 PyPI package** (`acture` — graduated this increment from name-reservation placeholder to real Python MCP client). Pending changeset: `acture` (`patch` to drive the version-sync to PyPI).
+- **The npm packages** in the workspace (the README's table) + **1 PyPI package** (`acture`, the Python MCP client, released in step with the npm `acture`). Changes waiting for a release are in `.changeset/`.
 - **Package and example tests** (npm) green, and Python tests covering the `ActureClient` facade, error unwrapping, transport helpers. All packages and examples build + typecheck; the Python distribution builds + passes `twine check`.
-- Canonical positioning is now written down (`docs/positioning.md`) and wired into the skills. **Rule-of-three rescoped** (`docs/redesign_takeaways.md` §6): the soft heuristic applies to acture *users* deciding when to formalize a command, not to acture *maintainers* deciding what to ship.
+- Canonical positioning is written down (`docs/positioning.md`) and wired into the skills. **Rule-of-three rescoped** (`docs/redesign_takeaways.md` §6): the soft heuristic applies to acture *users* deciding when to formalize a command, not to acture *maintainers* deciding what to ship.
 - **Skills** (in `.claude/skills/`): consumer-surface skills — palette / hotkeys (now incl. end-user customization) / MCP / AI / **`acture-ai-assistant`** (app-operating assistant) / macros / e2e / telemetry / undo / test-property / python — plus dev / foundation / greenfield / dotnet / php / extensions `acture-*` skills and 5 `migration-*`.
 - Ten reproducibility / recipe docs: `hand-written-registry.md`, `hand-written-command-sequence.md`, `hand-written-telemetry.md`, `hand-written-undo.md`, `hand-written-test-property.md`, `hand-written-python-client.md`, **`hand-written-keymap-override.md`**, **`hand-written-view-registry.md`**, **`hand-written-assistant-runtime.md`**, and `ai-codemod-recipe.md`.
 
@@ -26,16 +26,16 @@ Core, state adapters, all consumer adapter packages, the migration package + mig
 ### v1.1 – v1.4 increments — complete
 DOM interception, RTK example, build-tier AST mode, deep schema diffs, the full research-4 §B.5 codemod set (5 codemods), `eslint-plugin-acture-migration` (`acture/no-stale-wrap-mutation`), and the deferred fresh-agent release-gate test. See `docs/v1_{1..4}-reflection.md` and `docs/fresh-agent-test-results.md`.
 
-### v1.5 — repositioning + namespace migration — complete (this increment)
+### v1.5 — repositioning + namespace migration — complete
 - **`docs/positioning.md`** written — canonical: acture is a development tool first, packages are an optional accelerator, the two flexibility dimensions (core vs strangler-fig; agent-written vs package-reuse), and the dev-tool-first principle (zero `acture-*` dependency unless explicitly chosen).
 - **`acture-consumer-integration` skill** created — the foundational pattern for building a consumer in a target project. Dev skills (`acture-architecture-primer`, `acture-hard-donts`, `acture-palette-design`) updated to load it whenever a task touches a consumer surface; `acture-hard-donts` gained a positioning check (merge-ritual item #6).
 - **Namespace migration** — all 13 `@acture/*` packages renamed to unscoped `acture-*` (the `@acture` npm scope was unavailable; flat naming also fits the "optional à-la-carte tools" positioning better). All imports, workspace deps, configs, examples, docs, and skills updated; lockfile regenerated; full workspace re-validated.
 - **READMEs** — root, `packages/core`, and all 14 sub-package READMEs carry the dev-tool-first framing. `AGENTS.md` updated.
 
 ### npm publishing — complete
-All 15 packages are live on npm (2026-05-14). The `@acture` org could not be created (namespace taken) → went unscoped `acture-*`. One further collision surfaced at publish time: the unscoped name `acture-mcp` was already taken by an unrelated project, so the MCP adapter was renamed to **`acture-mcp-server`**.
+The first 15 packages went live on npm on 2026-05-14; the README's table lists today's. The `@acture` org could not be created (namespace taken) → went unscoped `acture-*`. One further collision surfaced at publish time: the unscoped name `acture-mcp` was already taken by an unrelated project, so the MCP adapter was renamed to **`acture-mcp-server`**.
 
-### v1.6 — core positioning-alignment review — complete (this increment)
+### v1.6 — core positioning-alignment review — complete
 Audit of `packages/core` against `docs/positioning.md`. Findings and outcome (full write-up: `docs/core-review-reflection.md`):
 
 - **Import boundary: clean.** Core depends only on `zod` (peer). Zero React, zero state libraries — verified across all source files (hard-don'ts #6 holds).
@@ -43,7 +43,7 @@ Audit of `packages/core` against `docs/positioning.md`. Findings and outcome (fu
 - **Promise B (the agent-written path is reproducible): the central gap, now closed.** The skills taught acture's *design* and `acture-consumer-integration` covered the hand-written path for *consumers*, but nothing made the **core primitive itself** reproducible without reverse-engineering ~1000 lines of source. New artifacts: **`docs/hand-written-registry.md`** (a legible, ~80-line, zero-dependency registry+dispatcher reference) and the **`acture-greenfield` skill** (walks an agent through standing up the core primitive in a new project — hand-write vs. install `acture` core as a deliberate per-project choice). `acture-architecture-primer` updated to load `acture-greenfield` for greenfield tasks.
 - `CommandRecord` unchanged — stays closed at 15 fields.
 
-### v1.7 — macros + e2e testing tooling — complete (this increment)
+### v1.7 — macros + e2e testing tooling — complete
 The two least-tooled consumer surfaces — macros and e2e — built per the positioning. Full write-up: `docs/v1_7-reflection.md`.
 
 - **Step 1 design decision (settled with the user via `AskUserQuestion`):** the shared command-sequence concept is **not** a package. The fork was (A) a shared `acture-sequence` substrate, (B) two independent packages, (C) a hand-written reference doc + only the tool-bound package. **Chose C.** Rule of three (no third concrete *code* caller of a substrate yet), hard-don't #2 (a substrate package layering macros + e2e + assertions courts god-packaging), and the journal's own "the macro layer is a thin consumer, not a new primitive" (§3.7) all pointed the same way — and it matches the v1.6 `docs/hand-written-registry.md` precedent exactly. Macros: **pattern + skill, no package** (also user-confirmed).
@@ -52,7 +52,7 @@ The two least-tooled consumer surfaces — macros and e2e — built per the posi
 - **`acture-macros` + `acture-e2e` consumer skills** — both build on `acture-consumer-integration`. `acture-macros` documents the no-package, hand-write-from-the-doc path; `acture-e2e` covers the test-pyramid compilation strategy, the Playwright package, and that Cypress / Vitest browser mode / other runners are equally valid (agent-written) choices.
 - `acture-architecture-primer` and `acture-consumer-integration` updated: the eight-consumer-surface list and the per-tool table now reference the shipped macros/e2e artifacts instead of marking them "post-v1" / "planned".
 
-### v1.8 — hotkeys / MCP / AI consumer skills — complete (this increment)
+### v1.8 — hotkeys / MCP / AI consumer skills — complete
 Three per-surface consumer skills, for the three remaining consumer surfaces that already have shipping packages. Full write-up: `docs/v1_8-reflection.md`.
 
 - **Step 1 decision (settled with the user via `AskUserQuestion`):** picked **per-surface consumer skills** over codemods polish / greenfield agent-track skills, scoped to **hotkeys + MCP + AI** — the three surfaces with shipping packages (`acture-hotkeys`, `acture-mcp-server`, `acture-ai-vercel`). telemetry / undo / extensions were deferred: no shipping packages yet (telemetry & undo are post-v1), so their skills would be agent-written-path-only and less consistent — a later increment.
@@ -63,7 +63,7 @@ Three per-surface consumer skills, for the three remaining consumer surfaces tha
 - **Consistency updates:** `acture-architecture-primer`'s consumer-surface list and `acture-consumer-integration`'s "See also" now point at the new skills.
 - Skills + docs only — no package code changed, no changeset. Full workspace build / typecheck / test re-verified green.
 
-### v1.9 — codemods polish + greenfield agent-track skills — complete (this increment)
+### v1.9 — codemods polish + greenfield agent-track skills — complete
 Two backlog increments shipped in one session (the user delegated the scope call: "fix what's fixable autonomously"). Full write-up: `docs/v1_9-reflection.md`.
 
 **Part A — codemods README/CLI polish + AI-codemod-recipe doc** (closes the `docs/backlog/codemods-polish-and-tier-mirror.md` file):
@@ -78,13 +78,13 @@ Two backlog increments shipped in one session (the user delegated the scope call
 - **`acture-greenfield-bootstrap`** — the concrete file-by-file walk-through of the foundation's four-step sequence, grounded in the `examples/greenfield/graph-editor` worked app: the three core files (`state.ts` → `registry.ts` → `commands/index.ts`), the "every mutation through dispatch" acceptance criterion + its `rg` audit, the ordering discipline, the recurring hand-write-vs-install decision points.
 - **Consistency update:** `acture-greenfield` now points at both sub-skills (intro + Step 1 + See also).
 
-### v1.10 — `.describe()` schema-quality lint rule + MCP spec-version pin — complete (this increment)
+### v1.10 — `.describe()` schema-quality lint rule + MCP spec-version pin — complete
 Two small, autonomous backlog items surfaced by research-6 (the user picked "smaller backlog items" over pulling a post-v1 item forward). Full write-up: `docs/v1_10-reflection.md`.
 
 - **`acture/require-param-describe`** (new ESLint rule in `eslint-plugin-acture-migration`) — flags top-level fields in a `defineCommand({ params: z.object({...}) })` schema whose value expression has no `.describe(...)` in its method chain. Zod → JSON Schema is lossy; without `.describe()` every downstream consumer (MCP tool inputs, AI function-calling tool args, autoform / rjsf form adapters) is left with a parameter that has no semantic hint. Conservative detection (tracks the `defineCommand` and `z` bindings, only fires when both are recognised and `params` is structurally `z.object({...})`). +19 tests. `minor` changeset. The plugin now hosts both migration-specific and schema-quality rules; the historical `-migration` package suffix was kept to avoid a breaking rename (a god-package-of-one new plugin would have been speculative infrastructure — hard-don't #2).
 - **MCP spec-version pin** (`packages/mcp/src/spec-version.test.ts`) — pins `EXPECTED_PROTOCOL_VERSION = '2025-11-25'` and asserts the SDK's `LATEST_PROTOCOL_VERSION` matches and `SUPPORTED_PROTOCOL_VERSIONS` still contains the older dates we interoperate with. When the SDK ships a new spec date the test fails, surfacing the upgrade as the deliberate, semver-major decision the roadmap calls for rather than an accidental transitive-dep pickup. README documents the policy + the test's upgrade checklist. +2 tests. `patch` changeset on `acture-mcp-server`.
 
-### v1.11 — `acture-telemetry` + `acture-undo` pull-forward — complete (this increment)
+### v1.11 — `acture-telemetry` + `acture-undo` pull-forward — complete
 Two new packages pulled forward from Post-v1 by explicit user direction. Full write-up: `docs/v1_11-reflection.md`.
 
 - **`acture-telemetry`** (new package, `1.0.0`) — observe every dispatch via a configurable sink. Optional pass-through `redact` and `sampler` callbacks (single-function shapes, no mini-DSL). One built-in `consoleSink` for reference; multi-destination is user-side composition (`sink: (r) => { a(r); b(r); }`). Errors-as-data preserved end-to-end. Telemetry never breaks dispatch (sampler/redact/sink each in defensive `try`/`catch`). +18 tests. `minor` changeset. Reference: `docs/hand-written-telemetry.md`. Consumer skill: `acture-telemetry`.
@@ -93,7 +93,7 @@ Two new packages pulled forward from Post-v1 by explicit user direction. Full wr
 - **Composition:** both packages wrap `registry.dispatch` via the same monkey-patch pattern as `acture-devtools`'s `instrumentRegistry` and `enableTierWarnings`. Install order = install order; dispose in reverse install order. No core change was needed.
 - **Consistency updates:** `acture-architecture-primer`'s consumer-surface list (#5 telemetry, #6 undo/redo) now references the shipped artifacts; `acture-consumer-integration`'s per-tool table gained telemetry and undo rows and its "See also" enumerates the new skills; `acture-state-adapter` no longer marks undo as "post-v1".
 
-### v1.12 — `acture-test-property` pull-forward — complete (this increment)
+### v1.12 — `acture-test-property` pull-forward — complete
 New package pulled forward from Post-v1 as part of the autonomous v1.12 + v1.13 chain. Full write-up: `docs/v1_12-reflection.md`.
 
 - **`acture-test-property`** (new package, `1.0.0`) — fast-check arbitraries over the command registry; random `CommandSequence`s replayed via `acture-e2e-playwright`'s `replaySequence`; invariants asserted end-of-sequence. On a counter-example, the thrown `PropertyTestFailure` carries the shrunk failing sequence (replayable verbatim through `replaySequence`) and the invariant name. +29 tests. `minor` changeset. Reference: `docs/hand-written-test-property.md`. Consumer skill: `acture-test-property`.
@@ -102,7 +102,7 @@ New package pulled forward from Post-v1 as part of the autonomous v1.12 + v1.13 
 - **No god-package.** One fast-check binding only. No Vitest/Jest matchers, no HTML report, no CI integration, no per-step invariants, no `fc.commands` stateful-model surface — each is its own future package if real demand surfaces (hard-don't #2).
 - **Consistency updates:** roadmap status snapshot updated; this section added; `acture-test-property` skill registered as the eighth-and-a-half consumer surface variant (it does not add a 9th surface — it is the e2e surface's property-test variant).
 
-### v1.13 — Python companion pull-forward — complete (this increment, chain end)
+### v1.13 — Python companion pull-forward — complete
 New PyPI distribution (graduated from name-reservation placeholder) pulled forward from Post-v1 as the second half of the autonomous v1.12 + v1.13 chain. Full write-up: `docs/v1_13-reflection.md`.
 
 - **`acture` on PyPI** — graduated from the placeholder that reserved the name to a real, thin MCP-client facade per `docs/research/acture_research_6`. Surface: `ActureClient` (a `Mapping[str, Command]`), `Command` (callable; `__call__` returns `structuredContent`, `call_raw` returns the full `CallToolResult`), `ActureError` (errors-as-data across the language boundary — code, message, command_id, details), `stdio_transport` / `http_transport` helpers. ~300 LoC, dict-like in the `dol`/`py2mcp` idiom. **No Pydantic dependency** — agents read JSON Schema and `description` directly; Pydantic-codegen is optional, out-of-package, deliberately post-v1. **No OpenAPI emitter** — MCP already speaks JSON Schema. **One dependency**: the official `mcp` SDK (≥ 1.10). +23 tests using the SDK's in-memory transport. Hand-written equivalent: `docs/hand-written-python-client.md` (~50 lines). Consumer skill: `acture-python`.
@@ -113,7 +113,7 @@ New PyPI distribution (graduated from name-reservation placeholder) pulled forwa
 
 ---
 
-### v1.14 — consumer-gap research + skills (keybinding customization, app-operating AI assistant) — complete (this increment)
+### v1.14 — consumer-gap research + skills (keybinding customization, app-operating AI assistant) — complete
 
 User-driven gap-fill: assess and close the specialized-support gaps for three consumer surfaces the user is about to implement (command palette, keyboard-shortcut customization, an app-operating AI assistant) **before** implementation. Palette was already fully covered (research-1/2, `acture-palette-design`, `acture-palette-react` + form adapters); the two real gaps were customization and the assistant. **Pattern-first — no package code this increment** (user-confirmed); the deliverables are research + skills + reproducible references, per dev-tool-first. The concrete consumer is `reelee-web` (its `src/ai/acture-tools.ts` already bridges the registry to Anthropic tools and classifies destructive commands), which grounds both gaps in a real named need.
 
@@ -125,7 +125,7 @@ User-driven gap-fill: assess and close the specialized-support gaps for three co
 
 ---
 
-### v1.15 — acture-mcp read side: MCP resources projection — complete (this increment)
+### v1.15 — acture-mcp read side: MCP resources projection — complete
 
 The first of the v1.14-deferred package accelerators, pulled forward: the AI **read side**. Full context: research-11 §3 (the read side is the industry-wide gap; acture is placed to close it). Kept to acture's precedent — extend the already-published `acture-mcp-server` (additive `minor`), no new npm package, no core-surface change; the `ViewRegistry` primitive stays the hand-written pattern (`docs/hand-written-view-registry.md`) until a second projection target justifies extracting it (exactly how macros stayed a pattern while only the tool-bound `acture-e2e-playwright` earned a package).
 
@@ -136,7 +136,7 @@ The first of the v1.14-deferred package accelerators, pulled forward: the AI **r
 
 ---
 
-### v1.16 — acture-mcp read side: the `getState` tool (portable hedge) — complete (this increment)
+### v1.16 — acture-mcp read side: the `getState` tool (portable hedge) — complete
 
 Completes the read side started in v1.15. MCP **resources** are the correct read side but the *least-supported* MCP primitive (some hosts — e.g. Cursor — are tools-only); a **`getState` tool** is the portable hedge that works on any tools-capable host, including a direct Anthropic/Vercel tool projection (research-11 §3.2, "ship both"). This directly serves the named consumer `reelee-web`, which consumes `buildToolsList` to feed **Anthropic** tools (not MCP) — so a pure `getState` tool descriptor slots straight into its flow.
 
@@ -147,7 +147,7 @@ Completes the read side started in v1.15. MCP **resources** are the correct read
 
 ---
 
-### v1.17 — acture-hotkeys: end-user keymap customization — complete (this increment)
+### v1.17 — acture-hotkeys: end-user keymap customization — complete
 
 The second v1.14-deferred accelerator. Lets a **user** (not just the developer) remap shortcuts and have the choice persist (research-10) — pure composition over the record defaults, **no change to the closed `CommandRecord`**. The reproducible zero-dependency equivalent already shipped as `docs/hand-written-keymap-override.md` (v1.14); this is the tested `acture-hotkeys` accelerator.
 
@@ -160,7 +160,7 @@ The second v1.14-deferred accelerator. Lets a **user** (not just the developer) 
 
 ---
 
-### v1.18 — confirmation gate (HITL for destructive AI dispatch) — complete (this increment)
+### v1.18 — confirmation gate (HITL for destructive AI dispatch) — complete
 
 The last "operate my app" piece: a human-in-the-loop gate for destructive/irreversible AI dispatch (research-11 §6). **Design settled with the user: middleware + convention, NOT `CommandRecord` fields** — `getRisk(id)` is an external map, so the closed record stays closed (the fields alternative was declined to avoid opening the guarded surface). And like macros / `recordSequence`, the ~40-line gate ships as a **pattern**, not a package (hard-don't #2 — no god-package-of-one, no natural existing package home); the delivery surface is the reference doc + skill.
 
@@ -173,7 +173,7 @@ The last "operate my app" piece: a human-in-the-loop gate for destructive/irreve
 
 ---
 
-### v1.19 — live input streams to commands (`acture-live`, `acture-live-keywords`) — complete (this increment)
+### v1.19 — live input streams to commands (`acture-live`, `acture-live-keywords`) — complete
 
 A new consumer surface: detections from live streams (spoken keywords now; hand/body/face gestures and musical events next) trigger registry commands. Asked for as a stream-agnostic core plus per-modality plugins. Research first: `docs/research/live/` (browser keyword spotting; user-defined keywords and tuning; event grammars, stabilisation and fusion).
 
@@ -195,7 +195,7 @@ A new consumer surface: detections from live streams (spoken keywords now; hand/
 Valid, not scheduled. Pick up when prioritized.
 
 - **`.d.ts` mirror of resolved tier values** — ⏸️ **deliberately deferred, not just unscheduled.** Considered in v1.9 and explicitly not built: zero concrete callers, tier filtering is runtime-only, nothing consumes tier at the type level. Rule-of-three gated — waits for a concrete type-level tier consumer. The `acture-build-tier` README documents the deferral and its rationale.
-- **Per-surface consumer skills** — `acture-consumer-integration` is the foundation; per-surface skills now exist for the palette (`acture-palette-design`), macros (`acture-macros`), e2e (`acture-e2e`), hotkeys (`acture-hotkeys`), MCP (`acture-mcp`), and AI tool calling (`acture-ai`). Still missing: **telemetry, undo, extensions** — but these have no shipping packages (telemetry & undo are post-v1; v1.11 pulls those forward), so their skills are best written after the packages exist. Revisit once v1.11 ships.
+- **Per-surface consumer skills** — `acture-consumer-integration` is the foundation; per-surface skills now exist for the palette (`acture-palette-design`), macros (`acture-macros`), e2e (`acture-e2e`), hotkeys (`acture-hotkeys`), MCP (`acture-mcp`), and AI tool calling (`acture-ai`). Telemetry (`acture-telemetry`), undo (`acture-undo`) and extensions (`acture-extensions`) have theirs too, so nothing is missing here today.
 - **Deeper greenfield agent-track skills** — the foundation (`acture-greenfield`) plus the two agent-track sub-skills (`acture-greenfield-state-model`, `acture-greenfield-bootstrap`, added v1.9) now cover the greenfield sequence end-to-end. No specific gap is scheduled; add further sub-skills only if practice surfaces one.
 
 ---
