@@ -85,7 +85,8 @@ export interface RunOutput<S = undefined> extends Transcript {
 
 /** The app opened afresh for one case. */
 export interface CaseSession<S = undefined> {
-  /** The app's whole registry; the backend narrows it to the case's arm. */
+  /** The app's whole registry; the backend narrows it to the case's arm, and
+   *  registers the arm's extras on it. */
   readonly registry: Registry;
   /** Read after the last call. */
   readonly state: () => S;
@@ -93,7 +94,8 @@ export interface CaseSession<S = undefined> {
   readonly context?: () => Context;
 }
 
-/** Opens the app for a case. Return a fresh one each time: cases run side by side. */
+/** Opens the app for a case. Return a fresh one each time: cases run side by
+ *  side, and each one changes the app it is given. */
 export type OpenCase<S = undefined> = (info: CaseInfo) => CaseSession<S> | Promise<CaseSession<S>>;
 
 /** The seam: how a case is put to a model. */

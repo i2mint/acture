@@ -17,7 +17,8 @@ import type { Arm, EvalCase } from './types.js';
  * and its handlers can still reach commands the arm leaves out.
  *
  * `source` is changed: the arm's extras are registered on it, in place of a
- * command of the same id the arm leaves out. Open a fresh one per case.
+ * command of the same id the arm leaves out. Open a fresh one per case; one
+ * that already took an arm's extras is refused.
  *
  * Throws when the arm names a command the registry does not have, names one
  * twice, or names an internal one, and when two commands would get the same
@@ -29,6 +30,7 @@ import type { Arm, EvalCase } from './types.js';
 export function armRegistry(source: Registry, arm: Arm): Registry {
   const { commands, extra = [] } = arm;
   const fail = (why: string) => new Error(`Arm "${arm.id}": ${why}`);
+  if (withExtras.has(source)) throw fail("this registry already holds an arm's extras; open a fresh app per case");
   const showable = new Set(idsOf(source.list({ tiers: 'all' })));
 
   const chosen = new Set<string>();
@@ -46,6 +48,7 @@ export function armRegistry(source: Registry, arm: Arm): Registry {
     }
   }
   idsOf(extra).forEach(choose);
+  if (extra.length > 0) withExtras.add(source);
   for (const command of extra) {
     source.unregister(command.id);
     source.register(command);
@@ -74,6 +77,9 @@ export function armRegistry(source: Registry, arm: Arm): Registry {
   toolIds(view);
   return view;
 }
+
+/** Registries changed by an arm: the next arm would silently get its extras. */
+const withExtras = new WeakSet<Registry>();
 
 const idsOf = (commands: readonly { readonly id: string }[]) => commands.map((c) => c.id);
 

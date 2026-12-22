@@ -45,7 +45,7 @@ export function scoreCalls(calls: readonly ToolCall[], expected: readonly Expect
   score.matched = countPairs(
     expected,
     succeeded,
-    (want, call) => want.command === call.commandId && contains(call.input ?? {}, want.input),
+    (want, call) => want.command === call.commandId && contains(call.input === undefined ? {} : call.input, want.input),
   );
   score.extra = succeeded.length - score.matched;
   score.missing = expected.length - score.matched;
@@ -69,22 +69,22 @@ export function meanBy<R, M extends Record<string, number>>(
   metricsOf: (row: R) => M,
 ): { group: string; n: number; mean: M }[] {
   const groups = new Map<string, M[]>();
+  let names: string[] | undefined;
   for (const row of rows) {
     const group = groupOf(row);
     const metrics = groups.get(group) ?? [];
-    metrics.push(metricsOf(row));
+    const values = metricsOf(row);
+    names ??= Object.keys(values);
+    if (Object.keys(values).length !== names.length || !names.every((name) => Object.hasOwn(values, name))) {
+      throw new Error(`A row of group "${group}" does not have the same metrics as the first row`);
+    }
+    metrics.push(values);
     groups.set(group, metrics);
   }
   const sorted = [...groups].sort(([a], [b]) => (a < b ? -1 : 1));
   return sorted.map(([group, metrics]) => {
-    const names = Object.keys(metrics[0]!);
-    for (const m of metrics) {
-      if (Object.keys(m).length !== names.length || !names.every((name) => Object.hasOwn(m, name))) {
-        throw new Error(`Rows of group "${group}" do not have the same metrics`);
-      }
-    }
     const mean = Object.fromEntries(
-      names.map((name) => [name, metrics.reduce((sum, m) => sum + m[name]!, 0) / metrics.length]),
+      names!.map((name) => [name, metrics.reduce((sum, m) => sum + m[name]!, 0) / metrics.length]),
     ) as M;
     return { group, n: metrics.length, mean };
   });

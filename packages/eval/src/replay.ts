@@ -30,7 +30,7 @@ export function replayBackend<S>(options: {
     const calls: ToolCall[] = [];
     // One after the other: a later call may depend on what an earlier one did.
     for (const { name, input: recorded } of transcript.calls) {
-      const input = recorded ?? {};
+      const input = recorded === undefined ? {} : recorded;
       const commandId = ids.get(name);
       calls.push(
         commandId === undefined

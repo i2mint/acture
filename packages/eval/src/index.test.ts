@@ -89,8 +89,9 @@ describe('armRegistry', () => {
   it('honours the default tier of the source registry', () => {
     const source = createRegistry({ defaultTier: 'internal' });
     const hidden = defineCommand({ id: 'x.hidden', title: 'Hidden', execute: () => ok(undefined) });
-    expect(() => armRegistry(source, { id: 'a', extra: [hidden] })).toThrow(/internal/);
+    source.register(hidden);
     expect(() => armRegistry(source, { id: 'a', commands: ['x.hidden'] })).toThrow(/internal/);
+    expect(() => armRegistry(source, { id: 'a', extra: [hidden] })).toThrow(/internal/);
   });
 
   it('leaves out a function `when` unless it is asked for, as the adapters do', () => {
@@ -114,6 +115,14 @@ describe('armRegistry', () => {
     expect(log).toEqual(['plot.list']);
     expect([view.size(), view.has('plot.graft'), view.get('plot.graft')]).toEqual([1, false, undefined]);
     expect(() => view.unregister('plot.list')).toThrow(/fixed view/);
+  });
+
+  it('refuses a registry that already took extras', () => {
+    const { registry } = openGarden();
+    const extra = [defineCommand({ id: 'plot.sow', title: 'Sow', execute: () => ok(undefined) })];
+    armRegistry(registry, { id: 'base' });
+    armRegistry(registry, { id: 'sow', extra });
+    expect(() => armRegistry(registry, { id: 'base' })).toThrow(/"base".*fresh app per case/);
   });
 
   it('lets an extra stand in for a command the arm leaves out, not for one it has', async () => {
@@ -296,10 +305,10 @@ describe('replayBackend', () => {
       );
       return { registry, state: () => undefined };
     };
-    const seen: Transcript = { reply: '', turns: 1, calls: [{ name: 'a_look' }] };
+    const seen: Transcript = { reply: '', turns: 1, calls: [{ name: 'a_look' }, { name: 'a_look', input: null }] };
     const output = await replayBackend({ transcriptOf: () => seen, open })(casesFor(1)[0]!);
     expect(infos).toEqual([{ id: 'r0', request: 'do 0', armId: 'base', trial: 0 }]);
-    expect(given).toEqual([{}]);
+    expect(given).toEqual([{}, null]);
     expect(scoreCalls(output.calls, [{ command: 'a.look', input: {} }])).toMatchObject({ matched: 1, missing: 0 });
   });
 
@@ -346,6 +355,9 @@ describe('scores', () => {
     expect(matched({ list: [{ a: 1, b: 2 }] }, { list: [{ a: 1 }] })).toBe(1);
     expect(matched({}, { toString: {} })).toBe(0);
     expect(matched(undefined, { a: 1 })).toBe(0);
+    expect(matched(undefined, {})).toBe(1);
+    expect(matched(null, null)).toBe(1);
+    expect(matched(null, {})).toBe(0);
     expect(matched({ a: null }, { a: {} })).toBe(0);
   });
 
@@ -376,6 +388,7 @@ it('meanBy refuses rows with different metrics', () => {
   const rows: Record<string, number>[] = [{ x: 1 }, { x: 1, y: 2 }];
   expect(() => meanBy(rows, () => 'g', (r) => r)).toThrow(/same metrics/);
   expect(() => meanBy([...rows].reverse(), () => 'g', (r) => r)).toThrow(/same metrics/);
+  expect(() => meanBy([{ x: 1 }, { y: 1 }] as Record<string, number>[], (r) => Object.keys(r)[0]!, (r) => r)).toThrow(/same metrics/);
 });
 
 it('toolIds has no names of its own', () => {

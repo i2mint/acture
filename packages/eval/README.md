@@ -11,7 +11,7 @@ import type { ExpectedCall, RunOutput, Transcript } from 'acture-eval';
 const cases = crossCases({
   requests: [{ id: 'leeks', request: 'Plant leeks and water them.' }],
   arms: [
-    { id: 'base' }, // every stable command
+    { id: 'base' }, // what the adapters show by default
     { id: 'no-list', commands: ['plot.plant', 'plot.water'] },
   ],
   system: (tool) => `You keep a garden. Start with ${tool('plot.plant')}.`,
@@ -20,7 +20,7 @@ const cases = crossCases({
 const recorded: Record<string, Transcript> = { /* 'base/leeks': { reply, turns, calls: [{ name, input }] } */ };
 const backend = replayBackend({
   transcriptOf: (c) => recorded[`${c.arm.id}/${c.id}`],
-  open: () => openApp(), // a fresh { registry, state: () => ... } per case
+  open: () => openApp(), // { registry, state: () => ... }, a fresh app every time
 });
 
 // Keep what the model did, then score it: a new score needs no new run.
