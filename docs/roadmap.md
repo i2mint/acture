@@ -4,7 +4,7 @@ The live forward-planning surface. `docs/v1_plan.md` and `docs/implementation_pl
 
 **How work proceeds:** phases are over. Work is small, tracked increments. Each picks one or two items from "Next" or "Deferred", ships them, updates this file, and replaces `docs/next_session.md` with the following handoff.
 
-The increments under "Done" are a log, in order: each says what was true when it shipped. The versions on npm and the changelogs in `packages/` say what is released.
+The increments under "Done" are a log, in order: each says what was true when it shipped. The versions on npm say what is released.
 
 ---
 
@@ -228,7 +228,7 @@ Explicit done/not-done for everything raised in conversation, so nothing is lost
 | --- | --- |
 | `eslint-plugin-acture-migration` | ✅ Done (v1.4), published |
 | Fresh-agent release-gate test | ✅ Done (v1.4) — `docs/fresh-agent-test-results.md` |
-| Publish acture suite to npm | ✅ Done — all 15 live (2026-05-14); `acture-mcp` collided, shipped as `acture-mcp-server` |
+| Publish acture suite to npm | ✅ Done — the first 15 on 2026-05-14; `acture-mcp` collided, shipped as `acture-mcp-server` |
 | `@acture` npm org unavailable | ✅ Resolved — went unscoped `acture-*` (v1.5) |
 | Canonical positioning written down | ✅ Done (v1.5) — `docs/positioning.md` |
 | `acture-consumer-integration` skill + dev-skill wiring | ✅ Done (v1.5) |
