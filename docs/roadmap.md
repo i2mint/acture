@@ -4,7 +4,7 @@ The live forward-planning surface. `docs/v1_plan.md` and `docs/implementation_pl
 
 **How work proceeds:** phases are over. Work is small, tracked increments. Each picks one or two items from "Next" or "Deferred", ships them, updates this file, and replaces `docs/next_session.md` with the following handoff.
 
-The increments under "Done" are a log, in order: each says what was true when it shipped. The versions on npm and the packages' changelogs say what is released.
+The increments under "Done" are a log, in order: each says what was true when it shipped. The versions on npm and the changelogs in `packages/` say what is released.
 
 ---
 
@@ -14,7 +14,7 @@ The increments under "Done" are a log, in order: each says what was true when it
 - **Package and example tests** (npm) green, and Python tests covering the `ActureClient` facade, error unwrapping, transport helpers. All packages and examples build + typecheck; the Python distribution builds + passes `twine check`.
 - Canonical positioning is written down (`docs/positioning.md`) and wired into the skills. **Rule-of-three rescoped** (`docs/redesign_takeaways.md` §6): the soft heuristic applies to acture *users* deciding when to formalize a command, not to acture *maintainers* deciding what to ship.
 - **Skills** (in `.claude/skills/`): consumer-surface skills — palette / hotkeys (now incl. end-user customization) / MCP / AI / **`acture-ai-assistant`** (app-operating assistant) / macros / e2e / telemetry / undo / test-property / python — plus dev / foundation / greenfield / dotnet / php / extensions `acture-*` skills and 5 `migration-*`.
-- Ten reproducibility / recipe docs: `hand-written-registry.md`, `hand-written-command-sequence.md`, `hand-written-telemetry.md`, `hand-written-undo.md`, `hand-written-test-property.md`, `hand-written-python-client.md`, **`hand-written-keymap-override.md`**, **`hand-written-view-registry.md`**, **`hand-written-assistant-runtime.md`**, and `ai-codemod-recipe.md`.
+- Reproducibility / recipe docs, `docs/hand-written-*.md` and `docs/ai-codemod-recipe.md`, among them: `hand-written-registry.md`, `hand-written-command-sequence.md`, `hand-written-telemetry.md`, `hand-written-undo.md`, `hand-written-test-property.md`, `hand-written-python-client.md`, **`hand-written-keymap-override.md`**, **`hand-written-view-registry.md`**, **`hand-written-assistant-runtime.md`**.
 
 ---
 
@@ -186,7 +186,7 @@ A new consumer surface: detections from live streams (spoken keywords now; hand/
 
 ## Next
 
-**The autonomous v1.12 + v1.13 chain is complete.** The remaining post-v1 items need user direction; the rewritten `docs/next_session.md` surfaces them. The candidates are: **`acture-state-jotai`** (atom-tree ↔ flat-state bridge is non-trivial per research-3; the adapter may not implement `PatchCapableAdapter` cleanly), **`acture-state-valtio`** (proxy-to-patch translation is non-trivial). (**`acture-sandbox`** is no longer a candidate — its isolation-only seam shipped in the extension-system increment; see below.) Pull-forward decisions are the user's; surface options with honest trade-offs when scheduled.
+The remaining post-v1 items need user direction. The candidates are: **`acture-state-jotai`** (atom-tree ↔ flat-state bridge is non-trivial per research-3; the adapter may not implement `PatchCapableAdapter` cleanly), **`acture-state-valtio`** (proxy-to-patch translation is non-trivial). (**`acture-sandbox`** is no longer a candidate — its isolation-only seam shipped in the extension-system increment; see below.) Pull-forward decisions are the user's; surface options with honest trade-offs when scheduled.
 
 ---
 
@@ -195,7 +195,7 @@ A new consumer surface: detections from live streams (spoken keywords now; hand/
 Valid, not scheduled. Pick up when prioritized.
 
 - **`.d.ts` mirror of resolved tier values** — ⏸️ **deliberately deferred, not just unscheduled.** Considered in v1.9 and explicitly not built: zero concrete callers, tier filtering is runtime-only, nothing consumes tier at the type level. Rule-of-three gated — waits for a concrete type-level tier consumer. The `acture-build-tier` README documents the deferral and its rationale.
-- **Per-surface consumer skills** — `acture-consumer-integration` is the foundation; per-surface skills now exist for the palette (`acture-palette-design`), macros (`acture-macros`), e2e (`acture-e2e`), hotkeys (`acture-hotkeys`), MCP (`acture-mcp`), and AI tool calling (`acture-ai`). Telemetry (`acture-telemetry`), undo (`acture-undo`) and extensions (`acture-extensions`) have theirs too, so nothing is missing here today.
+- **Per-surface consumer skills** — `acture-consumer-integration` is the foundation; per-surface skills now exist for the palette (`acture-palette-design`), macros (`acture-macros`), e2e (`acture-e2e`), hotkeys (`acture-hotkeys`), MCP (`acture-mcp`), and AI tool calling (`acture-ai`). Telemetry (`acture-telemetry`), undo (`acture-undo`) and extensions (`acture-extensions`) have theirs too.
 - **Deeper greenfield agent-track skills** — the foundation (`acture-greenfield`) plus the two agent-track sub-skills (`acture-greenfield-state-model`, `acture-greenfield-bootstrap`, added v1.9) now cover the greenfield sequence end-to-end. No specific gap is scheduled; add further sub-skills only if practice surfaces one.
 
 ---
