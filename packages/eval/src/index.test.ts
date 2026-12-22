@@ -1,0 +1,318 @@
+import { createRegistry, defineCommand, jsonParams, ok } from 'acture';
+import type { Registry } from 'acture';
+import { describe, expect, it } from 'vitest';
+import { toolIds } from './arms.js';
+import {
+  armRegistry,
+  callCost,
+  crossCases,
+  meanBy,
+  memoryStore,
+  replayBackend,
+  runCases,
+  scoreCalls,
+} from './index.js';
+import type { Arm, CallCosts, EvalCase, ToolCall, Transcript } from './index.js';
+
+type Garden = { plots: { crop: string; watered: boolean }[] };
+
+/** A made-up app: a garden with plots. */
+function openGarden(): { registry: Registry; state: () => Garden } {
+  const garden: Garden = { plots: [] };
+  const registry = createRegistry();
+  registry.registerAll([
+    defineCommand({
+      id: 'plot.plant',
+      title: 'Plant a crop',
+      params: jsonParams<{ crop: string }>({
+        type: 'object',
+        properties: { crop: { type: 'string' } },
+        required: ['crop'],
+      }),
+      execute: ({ crop }) => {
+        garden.plots.push({ crop, watered: false });
+        return ok(garden.plots.length - 1);
+      },
+    }),
+    defineCommand({
+      id: 'plot.water',
+      title: 'Water a plot',
+      params: jsonParams<{ plot: number }>({ type: 'object', properties: { plot: { type: 'number' } }, required: ['plot'] }),
+      execute: ({ plot }) => {
+        const target = garden.plots[plot];
+        if (!target) throw new Error(`no plot ${plot}`);
+        target.watered = true;
+        return ok(undefined);
+      },
+    }),
+    defineCommand({ id: 'plot.list', title: 'List plots', execute: () => ok(garden.plots.map((p) => p.crop)) }),
+    defineCommand({ id: 'plot.graft', title: 'Graft', tier: 'experimental', execute: () => ok(undefined) }),
+    defineCommand({ id: 'plot.reset', title: 'Reset', tier: 'internal', execute: () => ok(undefined) }),
+  ]);
+  return { registry, state: () => garden };
+}
+
+const idsOf = (registry: Registry) => registry.list({ tiers: 'all' }).map((c) => c.id);
+const system = () => 'You keep a garden.';
+const casesFor = (n: number, arm: Arm = { id: 'base' }): EvalCase[] =>
+  crossCases({ requests: Array.from({ length: n }, (_, i) => ({ id: `r${i}`, request: `do ${i}` })), arms: [arm], system });
+
+describe('armRegistry', () => {
+  it('gives the stable commands by default, every shown tier for "all", or the named ones', () => {
+    const { registry } = openGarden();
+    expect(idsOf(armRegistry(registry, { id: 'a' }))).toEqual(['plot.plant', 'plot.water', 'plot.list']);
+    expect(idsOf(armRegistry(registry, { id: 'a', commands: 'all' }))).toContain('plot.graft');
+    expect(idsOf(armRegistry(registry, { id: 'a', commands: 'all' }))).not.toContain('plot.reset');
+    expect(idsOf(armRegistry(registry, { id: 'a', commands: ['plot.graft'] }))).toEqual(['plot.graft']);
+    expect(idsOf(armRegistry(registry, { id: 'a', commands: [] }))).toEqual([]);
+  });
+
+  it('adds extras and leaves the source registry alone', () => {
+    const { registry } = openGarden();
+    const extra = [defineCommand({ id: 'plot.plantMany', title: 'Plant many', execute: () => ok(undefined) })];
+    expect(idsOf(armRegistry(registry, { id: 'a', commands: ['plot.list'], extra }))).toEqual(['plot.list', 'plot.plantMany']);
+    expect(registry.has('plot.plantMany')).toBe(false);
+  });
+
+  it('refuses an unknown, an internal and a repeated command', () => {
+    const { registry } = openGarden();
+    expect(() => armRegistry(registry, { id: 'a', commands: ['plot.dig'] })).toThrow(/"a".*"plot.dig".*plot.plant/);
+    expect(() => armRegistry(registry, { id: 'a', commands: ['plot.reset'] })).toThrow(/internal/);
+    expect(() => armRegistry(registry, { id: 'a', commands: ['plot.list', 'plot.list'] })).toThrow(/already registered/);
+  });
+
+  it('refuses two commands with one tool name', () => {
+    const { registry } = openGarden();
+    const extra = [{ id: 'plot_list', title: 'Clash', execute: () => ok(undefined) }];
+    expect(() => armRegistry(registry, { id: 'a', extra })).toThrow(/share the tool name "plot_list"/);
+  });
+
+  it('honours the default tier of the source registry', () => {
+    const source = createRegistry({ defaultTier: 'internal' });
+    source.register(defineCommand({ id: 'x.hidden', title: 'Hidden', execute: () => ok(undefined) }));
+    expect(() => armRegistry(source, { id: 'a', commands: ['x.hidden'] }, { defaultTier: 'internal' })).toThrow(/internal/);
+  });
+});
+
+describe('crossCases', () => {
+  it('crosses requests, arms and trials, and an arm prompt replaces the base one', () => {
+    const arms: Arm[] = [{ id: 'base' }, { id: 'terse', prompt: (tool) => `Use ${tool('plot.list')}.` }];
+    const cases = crossCases({ requests: [{ id: 'r', request: 'plant' }], arms, system, trials: 2 });
+    expect(cases.map((c) => [c.arm.id, c.trial])).toEqual([['base', 0], ['base', 1], ['terse', 0], ['terse', 1]]);
+    expect(cases[2]!.system((id) => id.toUpperCase())).toBe('Use PLOT.LIST.');
+    expect(() => crossCases({ requests: [], arms, system, trials: 0 })).toThrow(RangeError);
+  });
+});
+
+describe('runCases', () => {
+  it('resumes: a second call runs only what the store lacks, and retries a failure', async () => {
+    const store = memoryStore<string>();
+    const cases = casesFor(5);
+    const seen: string[] = [];
+    let flaky = true;
+    const run = async (c: EvalCase) => {
+      seen.push(c.id);
+      if (c.id === 'r1' && flaky) throw new Error('lost connection');
+      return c.request;
+    };
+    const first = await runCases({ cases, run, store, limit: 3 });
+    expect(first).toMatchObject({ done: 2, skipped: 0, remaining: 2 });
+    expect(first.failed.map((f) => f.key)).toEqual(['base/r1#0']);
+    flaky = false;
+    seen.length = 0;
+    expect(await runCases({ cases, run, store })).toEqual({ done: 3, skipped: 2, failed: [], remaining: 0 });
+    expect(seen).toEqual(['r1', 'r3', 'r4']);
+    expect(store.records).toHaveLength(5);
+  });
+
+  it('never has more than `concurrency` cases in flight', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const run = async () => {
+      most = Math.max(most, ++inFlight);
+      await new Promise((r) => setTimeout(r, 2));
+      inFlight -= 1;
+    };
+    await runCases({ cases: casesFor(9), run, store: memoryStore(), concurrency: 3 });
+    expect(most).toBe(3);
+  });
+
+  it('stops for the reason given, keeping the cases in flight', async () => {
+    const store = memoryStore<string>();
+    const summary = await runCases({
+      cases: casesFor(6),
+      run: async (c) => c.id,
+      store,
+      concurrency: 2,
+      shouldStop: async ({ done }) => (done >= 2 ? 'budget' : undefined),
+    });
+    expect(summary.stopped).toBe('budget');
+    expect(summary.done).toBe(store.records.length);
+    expect(summary.done).toBeGreaterThanOrEqual(2);
+    expect(summary.done + summary.remaining).toBe(6);
+    expect(summary.remaining).toBeGreaterThan(0);
+  });
+
+  it('starts no case twice when shouldStop is slow', async () => {
+    const seen: string[] = [];
+    const run = async (c: EvalCase) => void seen.push(c.id);
+    const shouldStop = () => new Promise<undefined>((r) => setTimeout(() => r(undefined), 1));
+    await runCases({ cases: casesFor(5), run, store: memoryStore(), concurrency: 4, shouldStop });
+    expect([...seen].sort()).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
+  });
+
+  it('ends the run when a result cannot be kept', async () => {
+    let ran = 0;
+    const store = { keys: async () => new Set<string>(), append: async () => Promise.reject(new Error('disk full')) };
+    const run = async () => void (ran += 1);
+    await expect(runCases({ cases: casesFor(9), run, store, concurrency: 2 })).rejects.toThrow('disk full');
+    expect(ran).toBeLessThanOrEqual(2);
+  });
+
+  it('refuses shared keys and settings that would run nothing', async () => {
+    const run = async () => 0;
+    const [c] = casesFor(1);
+    await expect(runCases({ cases: [c!, c!], run, store: memoryStore() })).rejects.toThrow(/share the key "base\/r0#0"/);
+    await expect(runCases({ cases: [c!], run, store: memoryStore(), concurrency: 0 })).rejects.toThrow(RangeError);
+    await expect(runCases({ cases: [c!], run, store: memoryStore(), limit: NaN })).rejects.toThrow(RangeError);
+  });
+});
+
+describe('replayBackend', () => {
+  const transcript: Transcript = {
+    reply: 'Planted leeks and watered them.',
+    turns: 3,
+    usage: { inputTokens: 900, outputTokens: 60 },
+    calls: [
+      { name: 'plot_plant', input: { crop: 'leek' } },
+      { name: 'plot_water', input: { plot: 0 } },
+      { name: 'plot_water', input: { plot: 7 } },
+      { name: 'plot_plant', input: { crop: 3 } },
+      { name: 'constructor', input: {} },
+    ],
+  };
+
+  it('dispatches the recorded calls in order and returns the state they leave', async () => {
+    const run = replayBackend({ transcriptOf: () => transcript, open: openGarden });
+    const output = await run(casesFor(1)[0]!);
+    expect(output.state).toEqual({ plots: [{ crop: 'leek', watered: true }] });
+    expect(output).toMatchObject({ reply: transcript.reply, turns: 3, usage: transcript.usage });
+    expect(output.calls.map((c) => [c.commandId, c.result.ok ? 'ok' : c.result.error.code])).toEqual([
+      ['plot.plant', 'ok'],
+      ['plot.water', 'ok'],
+      ['plot.water', 'execute_threw'],
+      ['plot.plant', 'invalid_params'],
+      [undefined, 'unknown_tool'],
+    ]);
+  });
+
+  it('gives only the arm\'s tools, and replays its own output', async () => {
+    const arm: Arm = { id: 'noWater', commands: ['plot.plant'] };
+    const first = await replayBackend({ transcriptOf: () => transcript, open: openGarden })(casesFor(1, arm)[0]!);
+    expect(first.calls[1]).toMatchObject({ name: 'plot_water', result: { ok: false, error: { code: 'unknown_tool' } } });
+    const stored = JSON.parse(JSON.stringify(first)) as Transcript;
+    const again = await replayBackend({ transcriptOf: () => stored, open: openGarden })(casesFor(1)[0]!);
+    expect(again.calls[1]).toMatchObject({ commandId: 'plot.water', result: { ok: true } });
+  });
+
+  it('keeps the transcript as it was when a handler changes its params', async () => {
+    const open = () => {
+      const registry = createRegistry();
+      registry.register(
+        defineCommand({ id: 'a.eat', title: 'Eat', execute: (p) => ok((p as { left: string[] }).left.pop()) }),
+      );
+      return { registry, state: () => undefined };
+    };
+    const greedy: Transcript = { reply: '', turns: 1, calls: [{ name: 'a_eat', input: { left: ['x'] } }] };
+    const output = await replayBackend({ transcriptOf: () => greedy, open })(casesFor(1)[0]!);
+    expect(output.calls[0]!.result).toEqual({ ok: true, value: 'x' });
+    expect(greedy.calls[0]!.input).toEqual({ left: ['x'] });
+  });
+
+  it('reads the context before each call', async () => {
+    let open = false;
+    const registry = createRegistry();
+    registry.registerAll([
+      defineCommand({ id: 'gate.open', title: 'Open', execute: () => ok((open = true)) }),
+      defineCommand({ id: 'gate.pass', title: 'Pass', when: 'open', execute: () => ok(undefined) }),
+    ]);
+    const calls = [{ name: 'gate_pass' }, { name: 'gate_open' }, { name: 'gate_pass' }];
+    const run = replayBackend({
+      transcriptOf: () => ({ reply: '', turns: 1, calls }),
+      open: () => ({ registry, state: () => open, context: () => ({ open }) }),
+    });
+    expect((await run(casesFor(1)[0]!)).calls.map((c) => c.result.ok)).toEqual([false, true, true]);
+  });
+
+  it('fails a case that has no transcript', async () => {
+    const run = replayBackend({ transcriptOf: () => undefined, open: openGarden });
+    const summary = await runCases({ cases: casesFor(1), run, store: memoryStore() });
+    expect(String(summary.failed[0]!.error)).toMatch(/No transcript for "r0" under arm "base", trial 0/);
+  });
+});
+
+describe('scores', () => {
+  const call = (commandId: string | undefined, input?: unknown, code?: string): ToolCall => ({
+    name: 'x',
+    input,
+    ...(commandId === undefined ? {} : { commandId }),
+    result: code === undefined ? ok(undefined) : { ok: false, error: { code, message: '' } },
+  });
+
+  it('puts every call in one bucket', () => {
+    const calls = [
+      call('plot.plant', { crop: 'leek' }),
+      call('plot.list'),
+      call('plot.plant', { crop: 3 }, 'invalid_params'),
+      call('plot.water', { plot: 7 }, 'execute_threw'),
+      call(undefined, {}, 'unknown_tool'),
+    ];
+    const expected = [{ command: 'plot.plant', input: { crop: 'leek' } }, { command: 'plot.water' }];
+    expect(scoreCalls(calls, expected)).toEqual({
+      matched: 1, extra: 1, unknownTool: 1, invalidInput: 1, failed: 1, missing: 1,
+    });
+    expect(scoreCalls([], [])).toEqual({ matched: 0, extra: 0, unknownTool: 0, invalidInput: 0, failed: 0, missing: 0 });
+  });
+
+  it('pairs a loose expectation with the call the strict one does not need', () => {
+    const calls = [call('a', { n: 1 }), call('a', { n: 2 })];
+    expect(scoreCalls(calls, [{ command: 'a' }, { command: 'a', input: { n: 1 } }]).matched).toBe(2);
+    expect(scoreCalls([calls[0]!], [{ command: 'a' }, { command: 'a' }])).toMatchObject({ matched: 1, missing: 1 });
+  });
+
+  it('matches an input that holds more fields, but not a shorter list or an inherited field', () => {
+    const matched = (input: unknown, wanted: unknown) => scoreCalls([call('a', input)], [{ command: 'a', input: wanted }]).matched;
+    expect(matched({ a: { b: 1, c: 2 }, d: 3 }, { a: { b: 1 } })).toBe(1);
+    expect(matched({ list: [1, 2] }, { list: [1] })).toBe(0);
+    expect(matched({ list: [{ a: 1, b: 2 }] }, { list: [{ a: 1 }] })).toBe(1);
+    expect(matched({}, { toString: {} })).toBe(0);
+    expect(matched(undefined, { a: 1 })).toBe(0);
+    expect(matched({ a: null }, { a: {} })).toBe(0);
+  });
+
+  it('weighs mistakes by the costs given and averages per group', async () => {
+    const costs: CallCosts = { missing: 5, extra: 0.5, unknownTool: 2, invalidInput: 1, failed: 1 };
+    const transcripts: Record<string, Transcript> = {
+      r0: { reply: '', turns: 1, calls: [{ name: 'plot_plant', input: { crop: 'leek' } }] },
+      r1: { reply: '', turns: 1, calls: [{ name: 'plot_list' }] },
+    };
+    const backend = replayBackend({ transcriptOf: (c) => transcripts[c.id], open: openGarden });
+    const store = memoryStore<{ arm: string; cost: number }>();
+    await runCases({
+      cases: [...casesFor(2), ...casesFor(2, { id: 'noList', commands: ['plot.plant'] })],
+      store,
+      run: async (c) => {
+        const score = scoreCalls((await backend(c)).calls, [{ command: 'plot.plant' }]);
+        return { arm: c.arm.id, cost: callCost(score, costs) };
+      },
+    });
+    expect(meanBy(store.records, (r) => r.value.arm, (r) => ({ cost: r.value.cost }))).toEqual([
+      { group: 'base', n: 2, mean: { cost: 2.75 } },
+      { group: 'noList', n: 2, mean: { cost: 3.5 } },
+    ]);
+  });
+});
+
+it('toolIds has no names of its own', () => {
+  expect(toolIds(openGarden().registry).get('constructor')).toBeUndefined();
+});
