@@ -1,5 +1,16 @@
 # acture-mcp-server
 
+## 1.6.0
+
+### Minor Changes
+
+- c121b84: `createMcpServer` takes two more options. `onDispatched(cmd, result, ms)` is called after each `tools/call` that dispatched a registered command, the third argument being the duration in milliseconds, so a host that counts calls, refusals and error codes no longer wraps every command's `execute`. `instructions` (a string) goes in the MCP `initialize` result, where clients such as Claude Code add it to the model's context.
+- b24c751: Pictures in command results: an ok value with `media: [{ data, mediaType: 'image/…' }]` now reaches the model as pictures (an AI SDK content output; MCP `image` items) instead of base64 text. `toAITools` takes `media: 'image-data' | 'file' | false` (default `'image-data'`, for AI SDK 6 and 7). `acture` exports `splitMedia`; `acture-ai-vercel` and `acture-mcp-server` now require `acture` ^1.6.0. Type note: `CallToolResponse.content` is a text item followed by any image items.
+
+### Patch Changes
+
+- ea0c72e: `toAnthropicStrict` now reports a tuple with a rest element as unsupported, so the tool is sent non-strict instead of with a schema that refused every valid call. An `onDispatched` hook that throws or rejects is logged in both `createMcpServer` and `toAITools`, and never crashes the process or changes the tool result. `toAITools`' hook now gets the same arguments as the MCP server's: `(cmd, result, ms)`; a hook of `toAITools` that throws no longer surfaces to the model as a tool error.
+
 ## 1.5.0
 
 ### Minor Changes

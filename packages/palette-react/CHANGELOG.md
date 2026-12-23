@@ -1,5 +1,11 @@
 # acture-palette-react
 
+## 1.0.3
+
+### Patch Changes
+
+- 452ff37: The package description (what npm shows) matches the palette: parameterized commands through an inline picker chain or a form adapter, not "Phase 1, parameter-free commands only".
+
 ## 1.0.2
 
 ### Patch Changes

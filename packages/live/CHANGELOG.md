@@ -1,5 +1,11 @@
 # acture-live
 
+## 0.2.0
+
+### Minor Changes
+
+- 823731b: `calibrate`: thresholds from a trace of room audio, for a target number of false accepts per hour.
+
 ## 0.1.0
 
 ### Minor Changes
