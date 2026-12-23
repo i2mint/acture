@@ -1,5 +1,12 @@
 # acture-live-keywords
 
+## 1.0.0
+
+### Patch Changes
+
+- Updated dependencies [823731b]
+  - acture-live@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes
