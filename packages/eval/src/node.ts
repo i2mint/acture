@@ -3,9 +3,9 @@
  * stopped part way (or killed) goes on from where it was.
  */
 
-import { readlinkSync, realpathSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { appendFile, mkdir, open, readFile, truncate } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import type { EvalRecord, ResultStore } from './run.js';
 
 export interface JsonlStore<T> extends ResultStore<T> {
@@ -22,30 +22,9 @@ interface Writing {
   checked: boolean;
 }
 
-/** One writing queue per file, for every store of the process: the ESM and the CJS build of this module too. */
+/** One writing queue per file, for every store of the process (of one thread of it): the ESM and the CJS build of this module too. */
 const FILES = Symbol.for('acture-eval/node:files@1');
 const files: Map<string, Writing> = ((globalThis as { [FILES]?: Map<string, Writing> })[FILES] ??= new Map());
-
-/** The links in a row that are followed to a file not made yet. */
-const MAX_LINKS = 40;
-
-/** The path of the file itself, whatever links lead to it, also when it (or its folder) is not made yet. */
-function realPath(path: string, links = 0): string {
-  try {
-    return realpathSync.native(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return path; // reading or writing it says what is wrong
-  }
-  let target: string | undefined;
-  try {
-    target = readlinkSync(path);
-  } catch {
-    // no link: it is not there
-  }
-  if (target !== undefined && links < MAX_LINKS) return realPath(resolve(dirname(path), target), links + 1);
-  const folder = dirname(path);
-  return folder === path ? path : join(realPath(folder, links), basename(path));
-}
 
 /**
  * One JSON record per line in `path`, made (with its folder) on the first
@@ -58,17 +37,22 @@ function realPath(path: string, links = 0): string {
  */
 export function jsonlStore<T>(path: string): JsonlStore<T> {
   const file = resolve(path);
-  /** Asked at each write: a link may be made, or lead elsewhere, after the store is. */
-  const writing = (): Writing => {
-    const real = realPath(file);
+  /**
+   * Where a write goes, and its queue. Asked at each write: a link may be made, or lead elsewhere, after the store is.
+   * The file is made first: only then does its folder say what it is called, whatever links or spelling lead to it.
+   */
+  const destination = (): [string, Writing] => {
+    mkdirSync(dirname(file), { recursive: true });
+    closeSync(openSync(file, 'a'));
+    const real = realpathSync.native(file);
     const known = files.get(real) ?? { queue: Promise.resolve(), checked: false };
     files.set(real, known);
-    return known;
+    return [real, known];
   };
 
-  const bytes = async (): Promise<Buffer> => {
+  const bytes = async (from: string): Promise<Buffer> => {
     try {
-      return await readFile(file);
+      return await readFile(from);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return Buffer.alloc(0);
       throw error;
@@ -85,8 +69,8 @@ export function jsonlStore<T>(path: string): JsonlStore<T> {
   };
 
   /** The file's records, and where a line cut short starts, if it ends in one. */
-  const scan = async (): Promise<{ records: EvalRecord<T>[]; cutAt?: number; open: boolean }> => {
-    const content = await bytes();
+  const scan = async (from = file): Promise<{ records: EvalRecord<T>[]; cutAt?: number; open: boolean }> => {
+    const content = await bytes(from);
     const lines = content.toString('utf8').split('\n');
     const last = lines.pop()!; // what follows the last newline: nothing, unless a write was cut short
     const bad = (i: number) => new Error(`${path}, line ${i + 1}: not a result record`);
@@ -104,10 +88,10 @@ export function jsonlStore<T>(path: string): JsonlStore<T> {
     return { records, cutAt: content.lastIndexOf(0x0a) + 1, open: true };
   };
 
-  const endsOnALine = async (): Promise<boolean> => {
+  const endsOnALine = async (real: string): Promise<boolean> => {
     let handle;
     try {
-      handle = await open(file, 'r');
+      handle = await open(real, 'r');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
       throw error;
@@ -124,12 +108,12 @@ export function jsonlStore<T>(path: string): JsonlStore<T> {
   };
 
   /** End the file on a whole line before adding one; refuse a file that is not one of ours. */
-  const mend = async (shared: Writing): Promise<void> => {
-    await mkdir(dirname(file), { recursive: true });
-    if (shared.checked && (await endsOnALine())) return;
-    const { cutAt, open: unended } = await scan();
-    if (cutAt !== undefined) await truncate(file, cutAt);
-    else if (unended) await appendFile(file, '\n');
+  const mend = async (real: string, shared: Writing): Promise<void> => {
+    await mkdir(dirname(real), { recursive: true });
+    if (shared.checked && (await endsOnALine(real))) return;
+    const { cutAt, open: unended } = await scan(real);
+    if (cutAt !== undefined) await truncate(real, cutAt);
+    else if (unended) await appendFile(real, '\n');
     shared.checked = true;
   };
 
@@ -141,10 +125,10 @@ export function jsonlStore<T>(path: string): JsonlStore<T> {
     append: async ({ key, value }) => {
       if (typeof key !== 'string') throw new TypeError(`a record's key must be a string, not ${typeof key}`);
       const line = `${JSON.stringify({ key, value })}\n`; // the key first: see LINE_HEAD
-      const shared = writing();
+      const [real, shared] = destination();
       const written = shared.queue.then(async () => {
-        await mend(shared);
-        await appendFile(file, line);
+        await mend(real, shared);
+        await appendFile(real, line);
       });
       shared.queue = written.catch(() => {}); // one failed write must not fail those after it
       return written;
