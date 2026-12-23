@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonlStore } from './node.js';
 import { runCases } from './run.js';
 
@@ -78,6 +79,73 @@ describe('jsonlStore', () => {
     const big = 'x'.repeat(1_500_000);
     await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((key, i) => (i % 2 ? two : one).append({ key, value: big })));
     expect((await one.records()).map((r) => r.key)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('keeps them whole through a link to the file or its folder too, made yet or not', async () => {
+    const big = 'x'.repeat(1_500_000);
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
+    await mkdir(join(dir, 'deep'));
+    await symlink(join('deep', 'results.jsonl'), join(dir, 'link.jsonl'));
+    await symlink(join(dir, 'deep'), join(dir, 'folder'));
+    const stores = [path, join(dir, 'link.jsonl'), join(dir, 'folder', 'results.jsonl')].map((p) => jsonlStore<string>(p));
+    for (const round of [1, 2]) { // the file is made in the first
+      await Promise.all(keys.map((key, i) => stores[i % 3]!.append({ key: `${key}${round}`, value: big })));
+    }
+    expect((await stores[0]!.records()).map((r) => r.key)).toEqual([1, 2].flatMap((round) => keys.map((key) => key + round)));
+  });
+
+  it('keeps them whole through a relative link, reached through a linked folder, to a file not made yet', async () => {
+    const big = 'x'.repeat(1_500_000);
+    await mkdir(join(dir, 'a', 'sub'), { recursive: true });
+    await symlink(join('..', 'real.jsonl'), join(dir, 'a', 'sub', 'link.jsonl'));
+    await symlink(join(dir, 'a', 'sub'), join(dir, 'folder'));
+    const store = jsonlStore<string>(join(dir, 'folder', 'link.jsonl'));
+    const early = ['a', 'b'].map((key) => store.append({ key, value: big }));
+    while (!existsSync(join(dir, 'a', 'real.jsonl'))) await new Promise((r) => setTimeout(r, 1));
+    await Promise.all([...early, ...['c', 'd'].map((key) => store.append({ key, value: big }))]);
+    expect((await jsonlStore(join(dir, 'a', 'real.jsonl')).records()).map((r) => r.key)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('writes a record where the link led when it was given', async () => {
+    const big = 'x'.repeat(1_500_000);
+    const [old, next, link] = ['old.jsonl', 'next.jsonl', 'link.jsonl'].map((name) => join(dir, name)) as [string, string, string];
+    await symlink(old, link);
+    const store = jsonlStore<string>(link);
+    const early = ['a', 'b', 'c'].map((key) => store.append({ key, value: big }));
+    await rm(link);
+    await symlink(next, link);
+    await Promise.all([...early, ...['d', 'e'].map((key) => store.append({ key, value: big }))]);
+    expect([await jsonlStore(old).keys(), await jsonlStore(next).keys()]).toEqual([new Set(['a', 'b', 'c']), new Set(['d', 'e'])]);
+  });
+
+  it('keeps them whole when two names differ only in a way the file system does not tell apart', async () => {
+    await writeFile(join(dir, 'Probe'), '');
+    const isOne = existsSync(join(dir, 'probe')); // macOS and Windows, mostly
+    const big = 'x'.repeat(1_500_000);
+    const stores = ['results.jsonl', isOne ? 'Results.jsonl' : 'results.jsonl'].map((name) => jsonlStore<string>(join(dir, name)));
+    await Promise.all(['a', 'b', 'c', 'd'].map((key, i) => stores[i % 2]!.append({ key, value: big })));
+    expect((await stores[0]!.records()).map((r) => r.key)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('keeps them whole when two copies of this module write one file', async () => {
+    vi.resetModules();
+    const copy = await import('./node.js');
+    expect(copy.jsonlStore).not.toBe(jsonlStore);
+    const stores = [jsonlStore<string>(path), copy.jsonlStore<string>(path)];
+    const big = 'x'.repeat(1_500_000);
+    await Promise.all(['a', 'b', 'c', 'd'].map((key, i) => stores[i % 2]!.append({ key, value: big })));
+    expect((await stores[0]!.records()).map((r) => r.key)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('removes exactly the line cut short when an earlier line holds bytes that are no text', async () => {
+    const damaged = Buffer.concat([Buffer.from('{"key":"a","value":"'), Buffer.from([0xff, 0xfe, 0xc3]), Buffer.from('"}\n')]);
+    await mkdir(join(dir, 'deep'));
+    await writeFile(path, damaged);
+    await appendFile(path, '{"key":"b","val');
+    const store = jsonlStore(path);
+    await store.append({ key: 'c', value: 3 });
+    expect(await readFile(path)).toEqual(Buffer.concat([damaged, Buffer.from(line('c', 3))]));
+    expect(await store.keys()).toEqual(new Set(['a', 'c']));
   });
 
   it('refuses a key that is not a string', async () => {
